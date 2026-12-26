@@ -1,0 +1,511 @@
+package com.aiautoclicker.ui
+
+import android.app.AlertDialog
+import android.graphics.Color
+import android.os.Bundle
+import android.provider.Settings
+import android.text.InputType
+import android.view.Gravity
+import android.view.View
+import android.widget.ArrayAdapter
+import android.widget.EditText
+import android.widget.ImageButton
+import android.widget.LinearLayout
+import android.widget.Spinner
+import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AppCompatActivity
+import com.aiautoclicker.AiAutoClickerApp
+import com.aiautoclicker.R
+import com.aiautoclicker.core.Macro
+import com.aiautoclicker.core.MacroAction
+import com.aiautoclicker.core.MacroActionType
+import com.aiautoclicker.core.RepeatMode
+import com.aiautoclicker.core.RuntimeState
+import com.aiautoclicker.databinding.ActivityMacroEditorBinding
+import com.aiautoclicker.overlay.FloatingToolbarService
+import com.aiautoclicker.util.DisplayHelper
+import com.google.android.material.materialswitch.MaterialSwitch
+import kotlin.math.roundToInt
+
+class MacroEditorActivity : AppCompatActivity() {
+
+    private lateinit var binding: ActivityMacroEditorBinding
+    private var selectedMacroId: String? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        binding = ActivityMacroEditorBinding.inflate(layoutInflater)
+        setContentView(binding.root)
+
+        binding.btnBack.setOnClickListener { finish() }
+        binding.btnNewMacro.setOnClickListener { showCreateMacroDialog() }
+        binding.btnRenameMacro.setOnClickListener { showRenameMacroDialog() }
+        binding.btnDuplicateMacro.setOnClickListener { duplicateSelectedMacro() }
+        binding.btnDeleteMacro.setOnClickListener { deleteSelectedMacro() }
+        binding.btnAddAction.setOnClickListener { showActionDialog(existing = null) }
+        binding.btnToggleMarkers.setOnClickListener {
+            if (!Settings.canDrawOverlays(this)) {
+                Toast.makeText(this, "Grant overlay permission first", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            FloatingToolbarService.toggleMarkers(this)
+            Toast.makeText(this, "Tap markers toggled on screen", Toast.LENGTH_SHORT).show()
+        }
+
+        binding.rgRepeatMode.setOnCheckedChangeListener { _, checkedId ->
+            binding.layoutRepeatCount.visibility = if (checkedId == R.id.rbCount) View.VISIBLE else View.GONE
+            applyRepeatSettings()
+        }
+        binding.btnSaveRepeat.setOnClickListener {
+            applyRepeatSettings()
+            Toast.makeText(this, "Repeat settings saved", Toast.LENGTH_SHORT).show()
+        }
+
+        val repo = AiAutoClickerApp.instance.repository
+        val existingMacros = repo.loadMacros()
+        selectedMacroId = repo.loadSettings().activeMacroId
+            ?.takeIf { id -> existingMacros.any { it.id == id } }
+            ?: existingMacros.firstOrNull()?.id
+
+        renderAll()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        renderAll()
+    }
+
+    private fun currentMacro(): Macro? {
+        val list = AiAutoClickerApp.instance.repository.loadMacros()
+        return list.firstOrNull { it.id == selectedMacroId } ?: list.firstOrNull()
+    }
+
+    private fun renderAll() {
+        val repo = AiAutoClickerApp.instance.repository
+        val macros = repo.loadMacros()
+        RuntimeState.setMacros(macros)
+
+        binding.containerMacroList.removeAllViews()
+        binding.tvNoMacros.visibility = if (macros.isEmpty()) View.VISIBLE else View.GONE
+
+        for (macro in macros) {
+            val isSelected = macro.id == selectedMacroId
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setBackgroundColor(Color.parseColor(if (isSelected) "#1A3839" else "#22272F"))
+                setPadding(
+                    DisplayHelper.dpToPx(context, 10f),
+                    DisplayHelper.dpToPx(context, 8f),
+                    DisplayHelper.dpToPx(context, 10f),
+                    DisplayHelper.dpToPx(context, 8f)
+                )
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = DisplayHelper.dpToPx(context, 6f) }
+                setOnClickListener {
+                    selectedMacroId = macro.id
+                    val updated = repo.updateSettings { it.copy(activeMacroId = macro.id) }
+                    RuntimeState.setSettings(updated)
+                    renderAll()
+                }
+            }
+
+            val tv = TextView(this).apply {
+                text = macro.name + if (isSelected) "  (Active)" else ""
+                setTextColor(Color.parseColor(if (isSelected) "#2DD4BF" else "#F1F5F9"))
+                textSize = 13f
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            val meta = TextView(this).apply {
+                text = "${macro.actions.size} actions"
+                setTextColor(Color.parseColor("#94A3B8"))
+                textSize = 11f
+            }
+            row.addView(tv)
+            row.addView(meta)
+            binding.containerMacroList.addView(row)
+        }
+
+        val active = currentMacro()
+        if (active == null) {
+            binding.cardEditor.visibility = View.GONE
+            return
+        }
+        selectedMacroId = active.id
+        binding.cardEditor.visibility = View.VISIBLE
+        binding.tvEditingMacroName.text = active.name
+
+        when (active.repeatMode) {
+            RepeatMode.ONCE -> binding.rgRepeatMode.check(R.id.rbOnce)
+            RepeatMode.COUNT -> binding.rgRepeatMode.check(R.id.rbCount)
+            RepeatMode.INFINITE -> binding.rgRepeatMode.check(R.id.rbInfinite)
+        }
+        binding.layoutRepeatCount.visibility = if (active.repeatMode == RepeatMode.COUNT) View.VISIBLE else View.GONE
+        binding.etRepeatCount.setText(active.repeatCount.toString())
+
+        renderActions(active)
+    }
+
+    private fun renderActions(macro: Macro) {
+        binding.containerActions.removeAllViews()
+        binding.tvNoActions.visibility = if (macro.actions.isEmpty()) View.VISIBLE else View.GONE
+        val metrics = DisplayHelper.getMetrics(this)
+
+        macro.actions.forEachIndexed { index, action ->
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setBackgroundColor(Color.parseColor("#22272F"))
+                setPadding(
+                    DisplayHelper.dpToPx(context, 6f),
+                    DisplayHelper.dpToPx(context, 6f),
+                    DisplayHelper.dpToPx(context, 4f),
+                    DisplayHelper.dpToPx(context, 6f)
+                )
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = DisplayHelper.dpToPx(context, 6f) }
+            }
+
+            val sw = MaterialSwitch(this).apply {
+                isChecked = action.enabled
+                setOnCheckedChangeListener { _, checked ->
+                    mutateActions { list ->
+                        list.map { if (it.id == action.id) it.copy(enabled = checked) else it }
+                    }
+                }
+            }
+            card.addView(sw)
+
+            val col = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginStart = DisplayHelper.dpToPx(context, 6f)
+                }
+                setOnClickListener { showActionDialog(existing = action) }
+            }
+            val title = TextView(this).apply {
+                text = "${index + 1}. ${action.label}"
+                setTextColor(Color.parseColor(if (action.enabled) "#F1F5F9" else "#64748B"))
+                textSize = 12.5f
+            }
+            val detail = when (action.type) {
+                MacroActionType.FIXED_TAP -> {
+                    val px = (action.normX * metrics.width).roundToInt()
+                    val py = (action.normY * metrics.height).roundToInt()
+                    "Tap ($px, $py) • pre ${action.delayBeforeMs}ms • post ${action.delayAfterMs}ms"
+                }
+
+                MacroActionType.OCR_MATCH -> {
+                    "OCR '${action.fixedText.orEmpty().ifBlank { "area text" }}' • pre ${action.delayBeforeMs}ms • post ${action.delayAfterMs}ms"
+                }
+
+                MacroActionType.DELAY -> {
+                    "Wait ${action.durationMs}ms"
+                }
+
+                MacroActionType.REPEAT -> {
+                    "Repeat ${action.repeatCount}× from #${action.repeatFromIndex + 1}"
+                }
+            }
+            val sub = TextView(this).apply {
+                text = detail
+                setTextColor(Color.parseColor("#94A3B8"))
+                textSize = 10.5f
+            }
+            col.addView(title)
+            col.addView(sub)
+            card.addView(col)
+
+            val btnUp = ImageButton(this).apply {
+                setImageResource(R.drawable.ic_arrow_up)
+                setColorFilter(Color.parseColor("#94A3B8"))
+                background = null
+                val s = DisplayHelper.dpToPx(context, 28f)
+                layoutParams = LinearLayout.LayoutParams(s, s)
+                isEnabled = index > 0
+                alpha = if (index > 0) 1f else 0.3f
+                setOnClickListener { moveAction(index, -1) }
+            }
+            val btnDown = ImageButton(this).apply {
+                setImageResource(R.drawable.ic_arrow_down)
+                setColorFilter(Color.parseColor("#94A3B8"))
+                background = null
+                val s = DisplayHelper.dpToPx(context, 28f)
+                layoutParams = LinearLayout.LayoutParams(s, s)
+                isEnabled = index < macro.actions.lastIndex
+                alpha = if (index < macro.actions.lastIndex) 1f else 0.3f
+                setOnClickListener { moveAction(index, +1) }
+            }
+            val btnDel = ImageButton(this).apply {
+                setImageResource(R.drawable.ic_delete)
+                setColorFilter(Color.parseColor("#EF4444"))
+                background = null
+                val s = DisplayHelper.dpToPx(context, 28f)
+                layoutParams = LinearLayout.LayoutParams(s, s)
+                setOnClickListener {
+                    mutateActions { list -> list.filterNot { it.id == action.id } }
+                }
+            }
+            card.addView(btnUp)
+            card.addView(btnDown)
+            card.addView(btnDel)
+            binding.containerActions.addView(card)
+        }
+    }
+
+    private fun moveAction(index: Int, delta: Int) {
+        mutateActions { list ->
+            val target = (index + delta).coerceIn(0, list.lastIndex)
+            if (target == index) list else {
+                val m = list.toMutableList()
+                val item = m.removeAt(index)
+                m.add(target, item)
+                m
+            }
+        }
+    }
+
+    private fun mutateActions(transform: (List<MacroAction>) -> List<MacroAction>) {
+        val active = currentMacro() ?: return
+        val updated = active.copy(actions = transform(active.actions))
+        val repo = AiAutoClickerApp.instance.repository
+        RuntimeState.setMacros(repo.upsertMacro(updated))
+        renderAll()
+    }
+
+    private fun applyRepeatSettings() {
+        val active = currentMacro() ?: return
+        val mode = when (binding.rgRepeatMode.checkedRadioButtonId) {
+            R.id.rbCount -> RepeatMode.COUNT
+            R.id.rbInfinite -> RepeatMode.INFINITE
+            else -> RepeatMode.ONCE
+        }
+        val count = binding.etRepeatCount.text.toString().toIntOrNull()?.coerceAtLeast(1) ?: 1
+        val repo = AiAutoClickerApp.instance.repository
+        val updated = active.copy(repeatMode = mode, repeatCount = count)
+        RuntimeState.setMacros(repo.upsertMacro(updated))
+    }
+
+    private fun showCreateMacroDialog() {
+        val input = EditText(this).apply {
+            hint = "Macro name"
+            setText("Macro ${AiAutoClickerApp.instance.repository.loadMacros().size + 1}")
+        }
+        AlertDialog.Builder(this)
+            .setTitle("New Macro")
+            .setView(input)
+            .setPositiveButton("Create") { _, _ ->
+                val name = input.text.toString().trim().ifBlank { "Untitled Macro" }
+                val macro = Macro(name = name)
+                val repo = AiAutoClickerApp.instance.repository
+                val list = repo.upsertMacro(macro)
+                RuntimeState.setMacros(list)
+                selectedMacroId = macro.id
+                RuntimeState.setSettings(repo.updateSettings { it.copy(activeMacroId = macro.id) })
+                renderAll()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun showRenameMacroDialog() {
+        val active = currentMacro() ?: return
+        val input = EditText(this).apply { setText(active.name) }
+        AlertDialog.Builder(this)
+            .setTitle("Rename Macro")
+            .setView(input)
+            .setPositiveButton("Save") { _, _ ->
+                val name = input.text.toString().trim().ifBlank { active.name }
+                val repo = AiAutoClickerApp.instance.repository
+                RuntimeState.setMacros(repo.upsertMacro(active.copy(name = name)))
+                renderAll()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun duplicateSelectedMacro() {
+        val active = currentMacro() ?: return
+        val repo = AiAutoClickerApp.instance.repository
+        val copy = repo.duplicateMacro(active.id) ?: return
+        selectedMacroId = copy.id
+        RuntimeState.setMacros(repo.loadMacros())
+        RuntimeState.setSettings(repo.updateSettings { it.copy(activeMacroId = copy.id) })
+        Toast.makeText(this, "Duplicated '${copy.name}'", Toast.LENGTH_SHORT).show()
+        renderAll()
+    }
+
+    private fun deleteSelectedMacro() {
+        val active = currentMacro() ?: return
+        AlertDialog.Builder(this)
+            .setTitle("Delete Macro?")
+            .setMessage("Delete '${active.name}' and all its actions?")
+            .setPositiveButton("Delete") { _, _ ->
+                val repo = AiAutoClickerApp.instance.repository
+                val remaining = repo.deleteMacro(active.id)
+                RuntimeState.setMacros(remaining)
+                selectedMacroId = remaining.firstOrNull()?.id
+                renderAll()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun showActionDialog(existing: MacroAction?) {
+        val active = currentMacro() ?: return
+        val metrics = DisplayHelper.getMetrics(this)
+        val pad = DisplayHelper.dpToPx(this, 14f)
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad / 2, pad, 0)
+        }
+
+        val types = MacroActionType.values()
+        val typeSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(
+                this@MacroEditorActivity,
+                android.R.layout.simple_spinner_dropdown_item,
+                types.map { it.name.replace('_', ' ') }
+            )
+            setSelection(existing?.type?.ordinal ?: 0)
+        }
+        root.addView(makeLabel("Action type:"))
+        root.addView(typeSpinner)
+
+        val etLabel = EditText(this).apply {
+            hint = "Label"
+            setText(existing?.label ?: "")
+        }
+        root.addView(makeLabel("Label:"))
+        root.addView(etLabel)
+
+        val etX = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            hint = "X pixels"
+            setText(((existing?.normX ?: 0.5f) * metrics.width).roundToInt().toString())
+        }
+        val etY = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            hint = "Y pixels"
+            setText(((existing?.normY ?: 0.5f) * metrics.height).roundToInt().toString())
+        }
+        val coordRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(etX, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(etY, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        root.addView(makeLabel("Tap coordinates X / Y (px):"))
+        root.addView(coordRow)
+
+        val etText = EditText(this).apply {
+            hint = "OCR text (optional if area chosen)"
+            setText(existing?.fixedText.orEmpty())
+        }
+        root.addView(makeLabel("OCR target text:"))
+        root.addView(etText)
+
+        val areas = AiAutoClickerApp.instance.repository.loadTargetAreas()
+        val areaLabels = listOf("None") + areas.map { it.name }
+        val areaSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(
+                this@MacroEditorActivity,
+                android.R.layout.simple_spinner_dropdown_item,
+                areaLabels
+            )
+            val preIdx = areas.indexOfFirst { it.id == existing?.targetAreaId }
+            setSelection(if (preIdx >= 0) preIdx + 1 else 0)
+        }
+        root.addView(makeLabel("Or read text from saved area:"))
+        root.addView(areaSpinner)
+
+        val etDuration = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setText((existing?.durationMs ?: 500L).toString())
+        }
+        root.addView(makeLabel("Delay duration (ms):"))
+        root.addView(etDuration)
+
+        val etRepeatCnt = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setText((existing?.repeatCount ?: 2).toString())
+        }
+        val etRepeatFrom = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setText(((existing?.repeatFromIndex ?: 0) + 1).toString())
+        }
+        val repRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(etRepeatCnt, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(etRepeatFrom, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        root.addView(makeLabel("Repeat count / from action #:"))
+        root.addView(repRow)
+
+        val etPre = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setText((existing?.delayBeforeMs ?: 100L).toString())
+        }
+        val etPost = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setText((existing?.delayAfterMs ?: 200L).toString())
+        }
+        val delayRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(etPre, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(etPost, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        root.addView(makeLabel("Delay before / after action (ms):"))
+        root.addView(delayRow)
+
+        val scroll = android.widget.ScrollView(this).apply { addView(root) }
+
+        AlertDialog.Builder(this)
+            .setTitle(if (existing == null) "Add Action" else "Edit Action")
+            .setView(scroll)
+            .setPositiveButton("Save") { _, _ ->
+                val chosenType = types[typeSpinner.selectedItemPosition]
+                val areaIdx = areaSpinner.selectedItemPosition - 1
+                val areaId = if (areaIdx in areas.indices) areas[areaIdx].id else null
+                val xPx = etX.text.toString().toFloatOrNull() ?: (metrics.width / 2f)
+                val yPx = etY.text.toString().toFloatOrNull() ?: (metrics.height / 2f)
+                val defaultLabel = when (chosenType) {
+                    MacroActionType.FIXED_TAP -> "Tap (${xPx.roundToInt()}, ${yPx.roundToInt()})"
+                    MacroActionType.OCR_MATCH -> "OCR Match"
+                    MacroActionType.DELAY -> "Delay ${etDuration.text}ms"
+                    MacroActionType.REPEAT -> "Repeat ${etRepeatCnt.text}×"
+                }
+                val action = (existing ?: MacroAction(type = chosenType, label = defaultLabel)).copy(
+                    type = chosenType,
+                    label = etLabel.text.toString().trim().ifBlank { defaultLabel },
+                    normX = (xPx / metrics.width.coerceAtLeast(1)).coerceIn(0f, 1f),
+                    normY = (yPx / metrics.height.coerceAtLeast(1)).coerceIn(0f, 1f),
+                    fixedText = etText.text.toString().trim().ifBlank { null },
+                    targetAreaId = areaId,
+                    durationMs = etDuration.text.toString().toLongOrNull()?.coerceAtLeast(0L) ?: 500L,
+                    repeatCount = etRepeatCnt.text.toString().toIntOrNull()?.coerceAtLeast(1) ?: 2,
+                    repeatFromIndex = ((etRepeatFrom.text.toString().toIntOrNull() ?: 1) - 1).coerceAtLeast(0),
+                    delayBeforeMs = etPre.text.toString().toLongOrNull()?.coerceAtLeast(0L) ?: 0L,
+                    delayAfterMs = etPost.text.toString().toLongOrNull()?.coerceAtLeast(0L) ?: 0L
+                )
+                mutateActions { list ->
+                    if (existing == null) list + action
+                    else list.map { if (it.id == existing.id) action else it }
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun makeLabel(text: String): TextView = TextView(this).apply {
+        this.text = text
+        setTextColor(Color.parseColor("#94A3B8"))
+        textSize = 11f
+        setPadding(0, DisplayHelper.dpToPx(context, 6f), 0, 0)
+    }
+}

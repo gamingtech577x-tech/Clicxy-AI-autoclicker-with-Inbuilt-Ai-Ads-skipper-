@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Cliski</string>
+    <string name="uas_title">Universal Ad Skipper</string>
+    <string name="universal_ad_skipper">Universal Ad Skipper</string>
+    <string name="accessibility_service_description">Performs user-authorized taps, OCR matching, macros, Auto Skip, and Universal Ad Skipper detection. Does not collect or transmit screen data.</string>
+
+    <!-- Status -->
+    <string name="status_accessibility">Accessibility</string>
+    <string name="status_overlay">Overlay</string>
+    <string name="status_capture">Screen Capture</string>
+    <string name="status_automation">Automation</string>
+    <string name="status_connected">Connected</string>
+    <string name="status_disconnected">Disconnected</string>
+    <string name="status_granted">Granted</string>
+    <string name="status_missing">Missing</string>
+    <string name="status_active">Active</string>
+    <string name="status_inactive">Inactive</string>
+    <string name="status_stopped">Stopped</string>
+    <string name="status_running">Running</string>
+    <string name="status_paused">Paused</string>
+
+    <!-- Main controls -->
+    <string name="enable_menu">Enable Menu</string>
+    <string name="disable_menu">Disable Menu</string>
+    <string name="select_area">Select Area</string>
+    <string name="macro_settings">Macro Settings</string>
+    <string name="settings">Settings</string>
+    <string name="auto_skip_title">Auto Skip</string>
+    <string name="crop_reference_title">Mark Reference Button</string>
+    <string name="open_accessibility_settings">Open Accessibility Settings</string>
+
+    <!-- Toolbar labels -->
+    <string name="tb_play">Play</string>
+    <string name="tb_pause">Pause</string>
+    <string name="tb_stop">Stop</string>
+    <string name="tb_area">Area</string>
+    <string name="tb_point">Point</string>
+    <string name="tb_macro">Macro</string>
+    <string name="tb_skip">Skip</string>
+    <string name="tb_settings">Config</string>
+    <string name="tb_hide">Hide</string>
+    <string name="tb_exit">Exit</string>
+
+    <!-- Sections -->
+    <string name="saved_areas_title">Saved Target Areas</string>
+    <string name="diagnostics_title">Live Diagnostics</string>
+    <string name="save">Save</string>
+    <string name="cancel">Cancel</string>
+    <string name="delete">Delete</string>
+    <string name="edit">Edit</string>
+    <string name="duplicate">Duplicate</string>
+    <string name="add">Add</string>
+    <string name="close">Close</string>
+
+    <!-- Notifications -->
+    <string name="capture_notif_channel">Screen Capture Service</string>
+    <string name="capture_notif_title">Cliski Capture Active</string>
+    <string name="capture_notif_text">Processing frames on-device only. Tap Stop to release capture.</string>
+</resources>

@@ -1,0 +1,1183 @@
+package com.aiautoclicker.service
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import com.aiautoclicker.core.AppRepository
+import com.aiautoclicker.core.AutomationMode
+import com.aiautoclicker.core.AutomationState
+import com.aiautoclicker.core.AutoSkipStatus
+import com.aiautoclicker.core.HighlightBox
+import com.aiautoclicker.core.Macro
+import com.aiautoclicker.core.MacroAction
+import com.aiautoclicker.core.PixelRect
+import com.aiautoclicker.core.RuntimeState
+import com.aiautoclicker.core.SkipReference
+import com.aiautoclicker.core.TargetArea
+import com.aiautoclicker.engine.AdContextAnalyzer
+import com.aiautoclicker.engine.GeometryUtils
+import com.aiautoclicker.engine.MacroExecutorHooks
+import com.aiautoclicker.engine.MacroExitReason
+import com.aiautoclicker.engine.MacroRunner
+import com.aiautoclicker.engine.OcrEngine
+import com.aiautoclicker.engine.PixelFrame
+import com.aiautoclicker.engine.SkipIconDetector
+import com.aiautoclicker.engine.SkipTextClassifier
+import com.aiautoclicker.engine.StabilityGuard
+import com.aiautoclicker.engine.TemplateMatcher
+import com.aiautoclicker.engine.TextMatchResult
+import com.aiautoclicker.engine.TextMatcher
+import com.aiautoclicker.engine.XIconDetector
+import com.aiautoclicker.util.DisplayHelper
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+class AutomationEngine(
+    private val context: Context,
+    private val repository: AppRepository
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val ocrEngine = OcrEngine()
+    private val macroRunner = MacroRunner()
+    private val stabilityGuard = StabilityGuard()
+
+    private var mainJob: Job? = null
+    private var autoSkipJob: Job? = null
+    private var pausedFromRunning = false
+    private var lastAutoSkipTapAtMs = 0L
+
+    private val templateCache = LinkedHashMap<String, PixelFrame>()
+
+    @Synchronized
+    fun startOrResume() {
+        val currentState = RuntimeState.automationState.value
+        if (currentState == AutomationState.RUNNING) return
+
+        val settings = RuntimeState.settings.value
+        if (!RuntimeState.accessibilityConnected.value) {
+            RuntimeState.updateDiagnostics {
+                it.copy(
+                    lastAction = "Missing Accessibility",
+                    statusMessage = "Enable Accessibility Service first"
+                )
+            }
+            return
+        }
+
+        val resume = currentState == AutomationState.PAUSED && pausedFromRunning
+        val gen = RuntimeState.bumpGeneration()
+        RuntimeState.setAutomationState(AutomationState.RUNNING)
+        pausedFromRunning = false
+
+        mainJob?.cancel()
+        mainJob = scope.launch {
+            try {
+                when (settings.activeMode) {
+                    AutomationMode.MACRO -> runMacroLoop(gen, resume)
+                    AutomationMode.OCR_MATCH -> runOcrLoop(gen)
+                }
+            } catch (_: CancellationException) {
+                // Clean cancellation
+            } catch (t: Throwable) {
+                RuntimeState.updateDiagnostics {
+                    it.copy(
+                        lastAction = "Error",
+                        statusMessage = t.message ?: "Automation error"
+                    )
+                }
+                RuntimeState.setAutomationState(AutomationState.STOPPED)
+            }
+        }
+    }
+
+    @Synchronized
+    fun pause() {
+        if (RuntimeState.automationState.value != AutomationState.RUNNING) return
+        pausedFromRunning = true
+        RuntimeState.setAutomationState(AutomationState.PAUSED)
+        mainJob?.cancel()
+        mainJob = null
+        RuntimeState.clearHighlights()
+        RuntimeState.updateDiagnostics {
+            it.copy(
+                lastAction = "Paused",
+                statusMessage = "Paused — pending taps cancelled"
+            )
+        }
+    }
+
+    @Synchronized
+    fun stop(releaseCapture: Boolean = true) {
+        pausedFromRunning = false
+        RuntimeState.setAutomationState(AutomationState.STOPPED)
+        mainJob?.cancel()
+        mainJob = null
+        macroRunner.reset()
+        RuntimeState.clearHighlights()
+        if (releaseCapture && !RuntimeState.settings.value.autoSkipEnabled) {
+            ScreenCaptureService.stop(context)
+        }
+        RuntimeState.updateDiagnostics {
+            it.copy(
+                lastAction = "Stopped",
+                statusMessage = "Stopped — menu remains available",
+                currentActionIndex = 0,
+                currentCycle = 0
+            )
+        }
+    }
+
+    @Synchronized
+    fun startAutoSkipIfEnabled() {
+        if (!RuntimeState.settings.value.autoSkipEnabled) {
+            stopAutoSkip()
+            return
+        }
+        if (autoSkipJob?.isActive == true) return
+
+        val gen = RuntimeState.bumpAutoSkipGeneration()
+        autoSkipJob = scope.launch {
+            try {
+                runAutoSkipLoop(gen)
+            } catch (_: CancellationException) {
+                // Clean cancellation
+            } catch (t: Throwable) {
+                RuntimeState.updateDiagnostics {
+                    it.copy(
+                        autoSkipStatus = AutoSkipStatus.ERROR,
+                        autoSkipDetail = t.message ?: "Auto Skip error"
+                    )
+                }
+            }
+        }
+    }
+
+    @Synchronized
+    fun stopAutoSkip() {
+        RuntimeState.bumpAutoSkipGeneration()
+        autoSkipJob?.cancel()
+        autoSkipJob = null
+        stabilityGuard.reset()
+        invalidateTemplateCache()
+        lastAutoSkipTapAtMs = 0L
+        RuntimeState.updateDiagnostics {
+            it.copy(
+                autoSkipStatus = AutoSkipStatus.DISABLED,
+                autoSkipDetail = "Disabled",
+                autoSkipConfidence = 0f,
+                autoSkipRect = null,
+                autoSkipSource = ""
+            )
+        }
+        if (RuntimeState.automationState.value != AutomationState.RUNNING) {
+            RuntimeState.clearHighlights()
+        }
+    }
+
+    @Synchronized
+    fun shutdownAll() {
+        stopAutoSkip()
+        stop(releaseCapture = true)
+        ScreenCaptureService.stop(context)
+        RuntimeState.clearHighlights()
+        RuntimeState.clearAllExclusionRects()
+    }
+
+    fun invalidateTemplateCache() {
+        synchronized(templateCache) {
+            templateCache.clear()
+        }
+    }
+
+    private suspend fun runOcrLoop(generation: Long) {
+        RuntimeState.updateDiagnostics {
+            it.copy(statusMessage = "OCR matching active", lastAction = "Scanning...")
+        }
+
+        while (RuntimeState.canExecuteTap(generation) && scope.isActive) {
+            val settings = RuntimeState.settings.value
+            val enabledAreas = RuntimeState.targetAreas.value.filter { it.enabled }
+            if (enabledAreas.isEmpty()) {
+                RuntimeState.updateDiagnostics {
+                    it.copy(
+                        lastAction = "No enabled area",
+                        statusMessage = "Select and enable a target area first"
+                    )
+                }
+                delay(700L)
+                continue
+            }
+
+            val captureSvc = ScreenCaptureService.instance
+            if (captureSvc == null || !RuntimeState.screenCaptureActive.value) {
+                RuntimeState.updateDiagnostics {
+                    it.copy(
+                        lastAction = "Waiting for capture",
+                        statusMessage = "Grant screen capture permission to scan OCR"
+                    )
+                }
+                delay(700L)
+                continue
+            }
+
+            val cap = captureSvc.captureFrameInfo(hideOverlaysTemporarily = true)
+            if (cap == null) {
+                RuntimeState.updateDiagnostics {
+                    it.copy(
+                        lastAction = "No frame",
+                        statusMessage = "Screen frame unavailable or protected"
+                    )
+                }
+                delay(settings.ocrScanIntervalMs.coerceAtLeast(300L))
+                continue
+            }
+
+            try {
+                if (isProtectedOrBlankFrame(cap.bitmap)) {
+                    RuntimeState.updateDiagnostics {
+                        it.copy(
+                            lastAction = "Protected screen",
+                            statusMessage = "Frame is blank or protected (FLAG_SECURE)"
+                        )
+                    }
+                    delay(settings.ocrScanIntervalMs.coerceAtLeast(500L))
+                    continue
+                }
+
+                val fullOcr = ocrEngine.recognizeFull(
+                    bitmap = cap.bitmap,
+                    scaleX = cap.scaleX,
+                    scaleY = cap.scaleY
+                )
+                if (!RuntimeState.canExecuteTap(generation)) return
+
+                val allTargetRects = enabledAreas.map {
+                    GeometryUtils.toPixelRect(it.rect, cap.realWidth, cap.realHeight)
+                }
+                val excluded = ArrayList<PixelRect>(allTargetRects.size + 4).apply {
+                    addAll(allTargetRects)
+                    addAll(RuntimeState.overlayExclusionRects.value)
+                }
+
+                val highlights = mutableListOf<HighlightBox>()
+                var tappedAny = false
+
+                for (area in enabledAreas) {
+                    if (!RuntimeState.canExecuteTap(generation)) return
+                    val areaRect = GeometryUtils.toPixelRect(area.rect, cap.realWidth, cap.realHeight)
+                    val targetText = TextMatcher.extractTextInRect(fullOcr.elements, areaRect)
+                        .ifBlank { settings.lastTargetText }
+
+                    if (targetText.isBlank()) {
+                        RuntimeState.updateDiagnostics {
+                            it.copy(
+                                targetText = "",
+                                candidateText = "",
+                                similarity = 0f,
+                                lastAction = "No text in '${area.name}'",
+                                isTestMode = settings.ocrTestMode,
+                                timestamp = System.currentTimeMillis(),
+                                source = "OCR"
+                            )
+                        }
+                        continue
+                    }
+
+                    val result = TextMatcher.findMatch(
+                        targetText = targetText,
+                        screenElements = fullOcr.elements,
+                        excludedRects = excluded,
+                        thresholdPercent = settings.ocrFuzzyThreshold
+                    )
+
+                    when (result) {
+                        is TextMatchResult.Matched -> {
+                            val cand = result.candidate
+                            val cx = cand.bounds.centerX()
+                            val cy = cand.bounds.centerY()
+                            val label = "${area.name}: ${"%.1f".format(cand.similarity)}%"
+                            highlights.add(
+                                HighlightBox(
+                                    rect = cand.bounds,
+                                    label = if (settings.ocrTestMode) "TEST $label" else label,
+                                    isTestMode = settings.ocrTestMode
+                                )
+                            )
+
+                            if (settings.ocrTestMode) {
+                                RuntimeState.updateDiagnostics {
+                                    it.copy(
+                                        targetText = targetText,
+                                        candidateText = cand.text,
+                                        similarity = cand.similarity,
+                                        tapX = cx,
+                                        tapY = cy,
+                                        ambiguousCount = 0,
+                                        isTestMode = true,
+                                        lastAction = "TEST MATCH (no tap)",
+                                        statusMessage = "Test mode highlighted '${cand.text}'",
+                                        timestamp = System.currentTimeMillis(),
+                                        source = "OCR"
+                                    )
+                                }
+                            } else {
+                                if (!RuntimeState.canExecuteTap(generation)) return
+                                val tapped = AutoClickerAccessibilityService.instance?.performTap(
+                                    x = cx.toFloat(),
+                                    y = cy.toFloat(),
+                                    durationMs = settings.tapDurationMs,
+                                    expectedGeneration = generation
+                                ) == true
+
+                                RuntimeState.updateDiagnostics {
+                                    it.copy(
+                                        targetText = targetText,
+                                        candidateText = cand.text,
+                                        similarity = cand.similarity,
+                                        tapX = cx,
+                                        tapY = cy,
+                                        ambiguousCount = 0,
+                                        isTestMode = false,
+                                        lastAction = if (tapped) "Tapped ($cx, $cy)" else "Tap cancelled",
+                                        statusMessage = if (tapped) "Matched & tapped '${cand.text}'" else "Gesture cancelled",
+                                        timestamp = System.currentTimeMillis(),
+                                        source = "OCR"
+                                    )
+                                }
+                                if (tapped) {
+                                    tappedAny = true
+                                    break
+                                }
+                            }
+                        }
+
+                        is TextMatchResult.Ambiguous -> {
+                            for (c in result.candidates) {
+                                highlights.add(
+                                    HighlightBox(
+                                        rect = c.bounds,
+                                        label = "Ambiguous ${"%.0f".format(c.similarity)}%",
+                                        isTestMode = true,
+                                        isAmbiguous = true
+                                    )
+                                )
+                            }
+                            RuntimeState.updateDiagnostics {
+                                it.copy(
+                                    targetText = targetText,
+                                    candidateText = result.candidates.joinToString(" | ") { it.text },
+                                    similarity = result.candidates.firstOrNull()?.similarity ?: 0f,
+                                    tapX = -1,
+                                    tapY = -1,
+                                    ambiguousCount = result.candidates.size,
+                                    isTestMode = settings.ocrTestMode,
+                                    lastAction = "Ambiguous (${result.candidates.size}) — no tap",
+                                    statusMessage = "Ambiguous match refused (${result.candidates.size} candidates)",
+                                    timestamp = System.currentTimeMillis(),
+                                    source = "OCR"
+                                )
+                            }
+                        }
+
+                        is TextMatchResult.NoMatch -> {
+                            RuntimeState.updateDiagnostics {
+                                it.copy(
+                                    targetText = targetText,
+                                    candidateText = result.bestCandidate?.text.orEmpty(),
+                                    similarity = result.bestCandidate?.similarity ?: 0f,
+                                    tapX = -1,
+                                    tapY = -1,
+                                    ambiguousCount = 0,
+                                    isTestMode = settings.ocrTestMode,
+                                    lastAction = "No match",
+                                    statusMessage = result.reason,
+                                    timestamp = System.currentTimeMillis(),
+                                    source = "OCR"
+                                )
+                            }
+                        }
+                    }
+                }
+
+                RuntimeState.setHighlights(highlights)
+                delay(settings.ocrScanIntervalMs.coerceAtLeast(if (tappedAny) 400L else 300L))
+            } finally {
+                cap.bitmap.recycle()
+            }
+        }
+    }
+
+    private suspend fun runMacroLoop(generation: Long, resume: Boolean) {
+        val settings = RuntimeState.settings.value
+        val macros = RuntimeState.macros.value
+        val macro: Macro? = macros.firstOrNull { it.id == settings.activeMacroId } ?: macros.firstOrNull()
+        if (macro == null) {
+            RuntimeState.updateDiagnostics {
+                it.copy(lastAction = "No macro", statusMessage = "Create and select a macro first")
+            }
+            RuntimeState.setAutomationState(AutomationState.STOPPED)
+            return
+        }
+
+        val hooks = object : MacroExecutorHooks {
+            override fun isRunning(): Boolean = RuntimeState.canExecuteTap(generation)
+
+            override suspend fun delayInterruptible(ms: Long): Boolean {
+                var remaining = ms
+                while (remaining > 0L) {
+                    if (!RuntimeState.canExecuteTap(generation)) return false
+                    val slice = remaining.coerceAtMost(50L)
+                    delay(slice)
+                    remaining -= slice
+                }
+                return RuntimeState.canExecuteTap(generation)
+            }
+
+            override suspend fun executeFixedTap(action: MacroAction): Boolean {
+                if (!RuntimeState.canExecuteTap(generation)) return false
+                val metrics = DisplayHelper.getMetrics(context)
+                val x = (action.normX.coerceIn(0f, 1f) * metrics.width).roundToInt()
+                val y = (action.normY.coerceIn(0f, 1f) * metrics.height).roundToInt()
+                val ok = AutoClickerAccessibilityService.instance?.performTap(
+                    x = x.toFloat(),
+                    y = y.toFloat(),
+                    durationMs = RuntimeState.settings.value.tapDurationMs,
+                    expectedGeneration = generation
+                ) == true
+                RuntimeState.updateDiagnostics {
+                    it.copy(
+                        tapX = x,
+                        tapY = y,
+                        lastAction = if (ok) "Macro tap ($x, $y)" else "Tap cancelled",
+                        statusMessage = action.label,
+                        timestamp = System.currentTimeMillis(),
+                        source = "MACRO"
+                    )
+                }
+                return ok
+            }
+
+            override suspend fun executeOcrMatch(action: MacroAction): Boolean {
+                if (!RuntimeState.canExecuteTap(generation)) return false
+                val s = RuntimeState.settings.value
+                val captureSvc = ScreenCaptureService.instance ?: return false
+                if (!RuntimeState.screenCaptureActive.value) {
+                    RuntimeState.updateDiagnostics {
+                        it.copy(
+                            lastAction = "OCR action skipped",
+                            statusMessage = "Screen capture permission required"
+                        )
+                    }
+                    return false
+                }
+                val cap = captureSvc.captureFrameInfo(hideOverlaysTemporarily = true) ?: return false
+                return try {
+                    if (isProtectedOrBlankFrame(cap.bitmap)) return false
+                    val full = ocrEngine.recognizeFull(cap.bitmap, scaleX = cap.scaleX, scaleY = cap.scaleY)
+                    if (!RuntimeState.canExecuteTap(generation)) return false
+
+                    val area: TargetArea? = action.targetAreaId?.let { id ->
+                        RuntimeState.targetAreas.value.firstOrNull { it.id == id }
+                    }
+                    val targetRect = area?.let {
+                        GeometryUtils.toPixelRect(it.rect, cap.realWidth, cap.realHeight)
+                    }
+                    val targetText = when {
+                        !action.fixedText.isNullOrBlank() -> action.fixedText
+                        targetRect != null -> TextMatcher.extractTextInRect(full.elements, targetRect)
+                        else -> ""
+                    }
+                    val excluded = mutableListOf<PixelRect>().apply {
+                        if (targetRect != null) add(targetRect)
+                        addAll(RuntimeState.overlayExclusionRects.value)
+                    }
+                    val res = TextMatcher.findMatch(
+                        targetText = targetText,
+                        screenElements = full.elements,
+                        excludedRects = excluded,
+                        thresholdPercent = s.ocrFuzzyThreshold
+                    )
+                    when (res) {
+                        is TextMatchResult.Matched -> {
+                            val cx = res.candidate.bounds.centerX()
+                            val cy = res.candidate.bounds.centerY()
+                            if (s.ocrTestMode) {
+                                RuntimeState.setHighlights(
+                                    listOf(HighlightBox(res.candidate.bounds, "TEST OCR", true))
+                                )
+                                RuntimeState.updateDiagnostics {
+                                    it.copy(
+                                        targetText = targetText,
+                                        candidateText = res.candidate.text,
+                                        similarity = res.candidate.similarity,
+                                        tapX = cx,
+                                        tapY = cy,
+                                        isTestMode = true,
+                                        lastAction = "TEST MATCH (no tap)",
+                                        source = "MACRO-OCR"
+                                    )
+                                }
+                                false
+                            } else {
+                                val tapped = AutoClickerAccessibilityService.instance?.performTap(
+                                    x = cx.toFloat(),
+                                    y = cy.toFloat(),
+                                    durationMs = s.tapDurationMs,
+                                    expectedGeneration = generation
+                                ) == true
+                                RuntimeState.updateDiagnostics {
+                                    it.copy(
+                                        targetText = targetText,
+                                        candidateText = res.candidate.text,
+                                        similarity = res.candidate.similarity,
+                                        tapX = cx,
+                                        tapY = cy,
+                                        isTestMode = false,
+                                        lastAction = if (tapped) "Macro OCR tap ($cx, $cy)" else "Tap cancelled",
+                                        source = "MACRO-OCR"
+                                    )
+                                }
+                                tapped
+                            }
+                        }
+
+                        is TextMatchResult.Ambiguous -> {
+                            RuntimeState.updateDiagnostics {
+                                it.copy(
+                                    targetText = targetText,
+                                    ambiguousCount = res.candidates.size,
+                                    lastAction = "Ambiguous (${res.candidates.size}) — skipped",
+                                    source = "MACRO-OCR"
+                                )
+                            }
+                            false
+                        }
+
+                        is TextMatchResult.NoMatch -> {
+                            RuntimeState.updateDiagnostics {
+                                it.copy(
+                                    targetText = targetText,
+                                    candidateText = res.bestCandidate?.text.orEmpty(),
+                                    similarity = res.bestCandidate?.similarity ?: 0f,
+                                    lastAction = "No match",
+                                    source = "MACRO-OCR"
+                                )
+                            }
+                            false
+                        }
+                    }
+                } finally {
+                    cap.bitmap.recycle()
+                }
+            }
+
+            override fun onProgress(
+                macroName: String,
+                actionIndex: Int,
+                totalActions: Int,
+                actionLabel: String,
+                cycle: Int,
+                targetCycles: Int
+            ) {
+                RuntimeState.updateDiagnostics {
+                    it.copy(
+                        currentMacroName = macroName,
+                        currentActionIndex = actionIndex,
+                        totalActions = totalActions,
+                        currentActionLabel = actionLabel,
+                        currentCycle = cycle,
+                        targetCycles = targetCycles,
+                        statusMessage = "Running $macroName • Action $actionIndex/$totalActions • Cycle $cycle"
+                    )
+                }
+            }
+        }
+
+        val exitReason = macroRunner.run(macro, hooks, resumeIfPaused = resume)
+        when (exitReason) {
+            MacroExitReason.COMPLETED -> {
+                pausedFromRunning = false
+                RuntimeState.setAutomationState(AutomationState.STOPPED)
+                RuntimeState.updateDiagnostics {
+                    it.copy(lastAction = "Macro completed", statusMessage = "Macro '${macro.name}' completed")
+                }
+            }
+
+            MacroExitReason.EMPTY_MACRO -> {
+                RuntimeState.setAutomationState(AutomationState.STOPPED)
+                RuntimeState.updateDiagnostics {
+                    it.copy(lastAction = "Macro empty", statusMessage = "Add actions to '${macro.name}' first")
+                }
+            }
+
+            MacroExitReason.PAUSED, MacroExitReason.STOPPED -> Unit
+        }
+    }
+
+    private data class SkipCandidate(
+        val key: StabilityGuard.CandidateKey,
+        val label: String,
+        val rect: PixelRect,
+        val tapRect: PixelRect,
+        val confidence: Float,
+        val sourceLabel: String,
+        val requiresAdContext: Boolean
+    )
+
+    /**
+     * Multi-layer Auto Skip loop modeled after proven Universal-Ad-Skipper detection:
+     * 1. Multi-window Accessibility scan (all TYPE_APPLICATION windows top-layer first)
+     * 2. Safety check blocking payment/security/banking apps and Install/Buy/Download zones
+     * 3. Downscaled on-device OCR (lines + split words like "Ad 0:12 | Skip >")
+     * 4. Built-in pure-pixel visual detectors: [SkipIconDetector] (|>) & [XIconDetector] (X)
+     * 5. Optional custom user-cropped [TemplateMatcher] references
+     * 6. Ad-context gating (explicit Skip Ad works directly; Close/X requires real ad context)
+     * 7. Frame stability, cooldown, unchanged-button protection, and real gesture callback check
+     */
+    private suspend fun runAutoSkipLoop(autoSkipGen: Long) {
+        while (RuntimeState.settings.value.autoSkipEnabled &&
+            RuntimeState.currentAutoSkipGeneration() == autoSkipGen &&
+            scope.isActive
+        ) {
+            val s = RuntimeState.settings.value
+            val accSvc = AutoClickerAccessibilityService.instance
+            if (accSvc == null || !RuntimeState.accessibilityConnected.value) {
+                RuntimeState.updateDiagnostics {
+                    it.copy(
+                        autoSkipStatus = AutoSkipStatus.WAITING_FOR_PERMISSION,
+                        autoSkipDetail = "Enable Accessibility Service for Auto Skip"
+                    )
+                }
+                delay(900L)
+                continue
+            }
+
+            if (RuntimeState.selectionActive.value) {
+                delay(500L)
+                continue
+            }
+
+            val metrics = DisplayHelper.getMetrics(context)
+            val scanRegion: PixelRect? = s.autoSkipRegion?.let {
+                GeometryUtils.toPixelRect(it, metrics.width, metrics.height)
+            }
+            val excludedOverlays = RuntimeState.overlayExclusionRects.value
+            val nowMs = System.currentTimeMillis()
+            val stickyAfterTap = lastAutoSkipTapAtMs > 0L && (nowMs - lastAutoSkipTapAtMs) <= 8000L
+
+            // Layer 1: Multi-window Accessibility snapshot (fast, zero capture needed!)
+            val snapshot = accSvc.scanScreenForAutoSkip(
+                screenWidth = metrics.width,
+                screenHeight = metrics.height,
+                scanRegion = scanRegion,
+                excludedRects = excludedOverlays
+            )
+
+            // Ignore our own app UI cleanly
+            if (snapshot.packageName == context.packageName) {
+                stabilityGuard.onNoCandidate()
+                RuntimeState.updateDiagnostics {
+                    it.copy(
+                        autoSkipStatus = AutoSkipStatus.SCANNING,
+                        autoSkipDetail = "Waiting — switch to another app to scan"
+                    )
+                }
+                delay(700L)
+                continue
+            }
+
+            val allTexts = ArrayList<String>(snapshot.texts)
+            val forbiddenZones = ArrayList<PixelRect>(snapshot.forbiddenZones)
+            val rawCandidates = mutableListOf<SkipCandidate>()
+            var hasCountdown = snapshot.hasCountdown
+            var rejectionReason: String? = null
+
+            // Check protected package immediately
+            val earlyBlock = AdContextAnalyzer.blockReason(snapshot.packageName, "")
+            if (earlyBlock != null) {
+                stabilityGuard.onNoCandidate()
+                RuntimeState.updateDiagnostics {
+                    it.copy(
+                        autoSkipStatus = AutoSkipStatus.REJECTED,
+                        autoSkipDetail = earlyBlock
+                    )
+                }
+                delay(900L)
+                continue
+            }
+
+            if (s.autoSkipUseAccessibility) {
+                for (c in snapshot.candidates) {
+                    val needsAdCtx = c.kind == SkipTextClassifier.Kind.CLOSE_GENERIC ||
+                        c.kind == SkipTextClassifier.Kind.GLYPH
+                    rawCandidates.add(
+                        SkipCandidate(
+                            key = StabilityGuard.CandidateKey("A11Y", TextMatcher.normalize(c.label), c.tapBounds),
+                            label = c.label,
+                            rect = c.bounds,
+                            tapRect = c.tapBounds,
+                            confidence = c.confidence,
+                            sourceLabel = "Accessibility",
+                            requiresAdContext = needsAdCtx
+                        )
+                    )
+                }
+            }
+
+            // Layer 2 & 3: Screen capture OCR + built-in visual Skip/X icons + user templates
+            val captureSvc = ScreenCaptureService.instance
+            val captureReady = captureSvc != null && RuntimeState.screenCaptureActive.value
+            val needsCapture = s.autoSkipUseOcr || s.autoSkipUseTemplateMatching
+
+            if (captureReady && needsCapture) {
+                val cap = captureSvc!!.captureFrameInfo(hideOverlaysTemporarily = false)
+                if (cap != null) {
+                    try {
+                        if (isProtectedOrBlankFrame(cap.bitmap)) {
+                            rejectionReason = "Protected or blank screen (FLAG_SECURE)"
+                        } else {
+                            val frameRegion = s.autoSkipRegion?.let {
+                                GeometryUtils.toPixelRect(it, cap.realWidth, cap.realHeight)
+                            }
+
+                            // Layer 2: On-device OCR (lines + first/last words for split ad headers)
+                            if (s.autoSkipUseOcr) {
+                                val ocrFull = ocrEngine.recognizeFull(
+                                    bitmap = cap.bitmap,
+                                    scaleX = cap.scaleX,
+                                    scaleY = cap.scaleY
+                                )
+                                for (ln in ocrFull.lines) {
+                                    allTexts.add(ln.text.take(80))
+                                    if (AdContextAnalyzer.isForbiddenActionLabel(ln.text)) {
+                                        forbiddenZones.add(ln.bounds)
+                                    }
+                                    if (GeometryUtils.overlapsAnySignificantly(ln.bounds, excludedOverlays)) continue
+                                    if (frameRegion != null && !frameRegion.containsPoint(ln.bounds.centerX(), ln.bounds.centerY())) continue
+
+                                    val lineCls = SkipTextClassifier.classifyWithContext(
+                                        rawText = ln.text,
+                                        isFromAccessibility = false,
+                                        allowGenericClose = true
+                                    )
+                                    if (lineCls.kind == SkipTextClassifier.Kind.COUNTDOWN) {
+                                        hasCountdown = true
+                                        rejectionReason = lineCls.reason
+                                        continue
+                                    }
+                                    if (lineCls.accepted) {
+                                        rawCandidates.add(
+                                            SkipCandidate(
+                                                key = StabilityGuard.CandidateKey("OCR", TextMatcher.normalize(ln.text), ln.bounds),
+                                                label = ln.text.trim(),
+                                                rect = ln.bounds,
+                                                tapRect = ln.bounds,
+                                                confidence = lineCls.confidence,
+                                                sourceLabel = "OCR",
+                                                requiresAdContext = lineCls.kind == SkipTextClassifier.Kind.CLOSE_GENERIC ||
+                                                    lineCls.kind == SkipTextClassifier.Kind.GLYPH
+                                            )
+                                        )
+                                    } else if (ln.words.size in 2..6) {
+                                        // Handle single-line banners like "Ad 0:12 | Skip >"
+                                        for (w in listOf(ln.words.first(), ln.words.last())) {
+                                            val wCls = SkipTextClassifier.classifyWithContext(
+                                                rawText = w.text,
+                                                isFromAccessibility = false,
+                                                allowGenericClose = true
+                                            )
+                                            if (wCls.accepted) {
+                                                rawCandidates.add(
+                                                    SkipCandidate(
+                                                        key = StabilityGuard.CandidateKey("OCR", TextMatcher.normalize(w.text), w.bounds),
+                                                        label = w.text.trim(),
+                                                        rect = w.bounds,
+                                                        tapRect = w.bounds,
+                                                        confidence = wCls.confidence * 0.94f,
+                                                        sourceLabel = "OCR word",
+                                                        requiresAdContext = wCls.kind == SkipTextClassifier.Kind.CLOSE_GENERIC ||
+                                                            wCls.kind == SkipTextClassifier.Kind.GLYPH
+                                                    )
+                                                )
+                                                break
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Layer 3: Visual detectors (built-in SkipIcon + XIcon + user templates)
+                            if (s.autoSkipUseTemplateMatching) {
+                                val pixelFrame = bitmapToPixelFrame(cap.bitmap)
+
+                                // 3a. User-saved cropped reference templates (highest priority)
+                                val refs = RuntimeState.skipReferences.value.filter { it.enabled }
+                                for (ref in refs) {
+                                    val tplFrame = loadReferenceFrame(ref) ?: continue
+                                    val scaledRegion = frameRegion?.let {
+                                        PixelRect(
+                                            (it.left / cap.scaleX).toInt(),
+                                            (it.top / cap.scaleY).toInt(),
+                                            (it.right / cap.scaleX).toInt(),
+                                            (it.bottom / cap.scaleY).toInt()
+                                        )
+                                    }
+                                    val match = TemplateMatcher.match(
+                                        screen = pixelFrame,
+                                        template = tplFrame,
+                                        searchRegion = scaledRegion,
+                                        threshold = maxOf(s.autoSkipTemplateThreshold, ref.confidenceThreshold)
+                                    )
+                                    if (match.matched && match.bounds != null) {
+                                        val realRect = PixelRect(
+                                            (match.bounds.left * cap.scaleX).toInt(),
+                                            (match.bounds.top * cap.scaleY).toInt(),
+                                            (match.bounds.right * cap.scaleX).toInt(),
+                                            (match.bounds.bottom * cap.scaleY).toInt()
+                                        )
+                                        if (!GeometryUtils.overlapsAnySignificantly(realRect, excludedOverlays)) {
+                                            rawCandidates.add(
+                                                SkipCandidate(
+                                                    key = StabilityGuard.CandidateKey("TEMPLATE", ref.id, realRect),
+                                                    label = ref.name,
+                                                    rect = realRect,
+                                                    tapRect = realRect,
+                                                    confidence = match.confidence,
+                                                    sourceLabel = "Template (${ref.name})",
+                                                    requiresAdContext = false
+                                                )
+                                            )
+                                        }
+                                    } else if (match.ambiguous) {
+                                        rejectionReason = match.reason
+                                    }
+                                }
+
+                                // 3b. Built-in pixel detector for round "|>" Skip-Next video ad icons
+                                val skipIcons = SkipIconDetector.detect(
+                                    frame = pixelFrame,
+                                    screenWidth = cap.realWidth,
+                                    screenHeight = cap.realHeight,
+                                    searchRegion = frameRegion,
+                                    excludedRects = excludedOverlays
+                                )
+                                for (ic in skipIcons) {
+                                    rawCandidates.add(
+                                        SkipCandidate(
+                                            key = StabilityGuard.CandidateKey("VISUAL_SKIP", "skip_icon", ic.bounds),
+                                            label = ic.label,
+                                            rect = ic.bounds,
+                                            tapRect = ic.bounds,
+                                            confidence = ic.confidence,
+                                            sourceLabel = "Visual Skip Icon",
+                                            requiresAdContext = true
+                                        )
+                                    )
+                                }
+
+                                // 3c. Built-in pixel detector for thin/circular "X" close icons
+                                val xIcons = XIconDetector.detect(
+                                    frame = pixelFrame,
+                                    screenWidth = cap.realWidth,
+                                    screenHeight = cap.realHeight,
+                                    searchRegion = frameRegion,
+                                    excludedRects = excludedOverlays
+                                )
+                                for (ic in xIcons) {
+                                    rawCandidates.add(
+                                        SkipCandidate(
+                                            key = StabilityGuard.CandidateKey("VISUAL_X", "x_icon", ic.bounds),
+                                            label = ic.label,
+                                            rect = ic.bounds,
+                                            tapRect = ic.bounds,
+                                            confidence = ic.confidence,
+                                            sourceLabel = "Visual X Icon",
+                                            requiresAdContext = true
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    } finally {
+                        cap.bitmap.recycle()
+                    }
+                }
+            } else if (!captureReady && needsCapture && rawCandidates.isEmpty()) {
+                RuntimeState.updateDiagnostics {
+                    it.copy(
+                        autoSkipStatus = AutoSkipStatus.WAITING_FOR_PERMISSION,
+                        autoSkipDetail = "A11y scanning active — grant Screen Capture for OCR/visual icons"
+                    )
+                }
+                delay(750L)
+                continue
+            }
+
+            // Re-check text-level payment/security block across all Accessibility + OCR texts
+            val joinedLower = allTexts.joinToString(" ") { TextMatcher.normalize(it) }
+            val textBlock = AdContextAnalyzer.blockReason(snapshot.packageName, joinedLower)
+            if (textBlock != null) {
+                stabilityGuard.onNoCandidate()
+                RuntimeState.updateDiagnostics {
+                    it.copy(
+                        autoSkipStatus = AutoSkipStatus.REJECTED,
+                        autoSkipDetail = textBlock
+                    )
+                }
+                delay(850L)
+                continue
+            }
+
+            val adContext = AdContextAnalyzer.score(
+                texts = allTexts,
+                viewIds = snapshot.viewIds,
+                sdkHint = snapshot.sdkHint,
+                windowClass = snapshot.windowClass,
+                hasCountdown = hasCountdown,
+                stickyAfterTap = stickyAfterTap
+            )
+
+            // Final safety & ad-context filter
+            val validCandidates = rawCandidates.filter { cand ->
+                if (AdContextAnalyzer.isForbiddenActionLabel(cand.label)) {
+                    rejectionReason = "Blocked forbidden label '${cand.label}'"
+                    return@filter false
+                }
+                if (AdContextAnalyzer.overlapsForbiddenZone(cand.tapRect, forbiddenZones)) {
+                    rejectionReason = "Blocked '${cand.label}' overlapping Install/Buy control"
+                    return@filter false
+                }
+                if (cand.requiresAdContext && adContext.score < 0.35f) {
+                    rejectionReason = "Waiting for ad context (${(adContext.score * 100).toInt()}%) before tapping '${cand.label}'"
+                    return@filter false
+                }
+                // Explicit non-ad-gated Skip matches still respect minimum confidence
+                cand.confidence >= if (cand.requiresAdContext) 0.65f else 0.80f
+            }.sortedByDescending { cand ->
+                // Prefer Accessibility & exact Skip labels when confidence ties
+                val bonus = when {
+                    !cand.requiresAdContext && cand.sourceLabel == "Accessibility" -> 0.12f
+                    !cand.requiresAdContext -> 0.06f
+                    else -> 0f
+                }
+                cand.confidence + bonus
+            }
+
+            val chosen = validCandidates.firstOrNull()
+            if (!RuntimeState.canExecuteAutoSkipTap(autoSkipGen)) return
+
+            if (chosen == null) {
+                stabilityGuard.onNoCandidate()
+                val status = if (rejectionReason != null) AutoSkipStatus.REJECTED else AutoSkipStatus.SCANNING
+                val detail = rejectionReason
+                    ?: if (adContext.score >= 0.35f) {
+                        "Ad detected (${(adContext.score * 100).toInt()}%) — waiting for Skip/X"
+                    } else {
+                        "Scanning visible screen (A11y${if (captureReady) "+OCR+Visual" else ""})"
+                    }
+                RuntimeState.updateDiagnostics {
+                    it.copy(
+                        autoSkipStatus = status,
+                        autoSkipDetail = detail,
+                        autoSkipConfidence = 0f,
+                        autoSkipRect = null,
+                        autoSkipSource = ""
+                    )
+                }
+                if (RuntimeState.automationState.value != AutomationState.RUNNING) {
+                    RuntimeState.clearHighlights()
+                }
+                delay(if (adContext.score >= 0.35f) 450L else 650L)
+                continue
+            }
+
+            // Use 1 frame requirement for ultra-clear explicit "Skip Ad" Accessibility clicks,
+            // and configured stability frames for OCR / visual icon buttons to avoid false taps.
+            val effectiveStability = if (!chosen.requiresAdContext && chosen.sourceLabel == "Accessibility") {
+                min(1, s.autoSkipStabilityFrames)
+            } else {
+                s.autoSkipStabilityFrames
+            }
+
+            val decision = stabilityGuard.evaluate(
+                candidate = chosen.key,
+                nowMs = System.currentTimeMillis(),
+                requiredStableFrames = effectiveStability,
+                cooldownMs = s.autoSkipCooldownMs
+            )
+
+            val highlight = HighlightBox(
+                rect = chosen.tapRect,
+                label = "${if (s.autoSkipTestMode) "TEST " else ""}${chosen.label} ${(chosen.confidence * 100).toInt()}%",
+                isTestMode = s.autoSkipTestMode,
+                isAutoSkip = true
+            )
+
+            when (decision) {
+                StabilityGuard.Decision.WAIT_FOR_STABILITY -> {
+                    RuntimeState.setHighlights(listOf(highlight))
+                    RuntimeState.updateDiagnostics {
+                        it.copy(
+                            autoSkipStatus = AutoSkipStatus.CANDIDATE_FOUND,
+                            autoSkipDetail = "Confirming '${chosen.label}' (${chosen.sourceLabel})...",
+                            autoSkipConfidence = chosen.confidence,
+                            autoSkipRect = chosen.tapRect,
+                            autoSkipSource = chosen.sourceLabel
+                        )
+                    }
+                    delay(280L)
+                }
+
+                StabilityGuard.Decision.COOLDOWN -> {
+                    RuntimeState.updateDiagnostics {
+                        it.copy(
+                            autoSkipStatus = AutoSkipStatus.SCANNING,
+                            autoSkipDetail = "Cooldown active after last tap",
+                            autoSkipConfidence = chosen.confidence,
+                            autoSkipRect = chosen.tapRect,
+                            autoSkipSource = chosen.sourceLabel
+                        )
+                    }
+                    delay(450L)
+                }
+
+                StabilityGuard.Decision.UNCHANGED_BUTTON -> {
+                    RuntimeState.updateDiagnostics {
+                        it.copy(
+                            autoSkipStatus = AutoSkipStatus.REJECTED,
+                            autoSkipDetail = "Already tapped unchanged '${chosen.label}'",
+                            autoSkipConfidence = chosen.confidence,
+                            autoSkipRect = chosen.tapRect,
+                            autoSkipSource = chosen.sourceLabel
+                        )
+                    }
+                    delay(600L)
+                }
+
+                StabilityGuard.Decision.READY_TO_TAP -> {
+                    if (s.autoSkipTestMode) {
+                        RuntimeState.setHighlights(listOf(highlight))
+                        RuntimeState.updateDiagnostics {
+                            it.copy(
+                                autoSkipStatus = AutoSkipStatus.CANDIDATE_FOUND,
+                                autoSkipDetail = "TEST MODE: would tap '${chosen.label}' (${chosen.sourceLabel})",
+                                autoSkipConfidence = chosen.confidence,
+                                autoSkipRect = chosen.tapRect,
+                                autoSkipSource = chosen.sourceLabel
+                            )
+                        }
+                        delay(500L)
+                    } else {
+                        if (!RuntimeState.canExecuteAutoSkipTap(autoSkipGen)) return
+                        val cx = chosen.tapRect.centerX()
+                        val cy = chosen.tapRect.centerY()
+                        val tapped = AutoClickerAccessibilityService.instance?.performTap(
+                            x = cx.toFloat(),
+                            y = cy.toFloat(),
+                            durationMs = s.tapDurationMs.coerceAtLeast(50L),
+                            isAutoSkip = true,
+                            expectedAutoSkipGen = autoSkipGen
+                        ) == true
+
+                        if (tapped) {
+                            val t = System.currentTimeMillis()
+                            lastAutoSkipTapAtMs = t
+                            stabilityGuard.recordTap(chosen.key, t)
+                            RuntimeState.setHighlights(listOf(highlight))
+                            RuntimeState.updateDiagnostics {
+                                it.copy(
+                                    autoSkipStatus = AutoSkipStatus.TAPPED,
+                                    autoSkipDetail = "Tapped '${chosen.label}' (${chosen.sourceLabel}) at ($cx, $cy)",
+                                    autoSkipConfidence = chosen.confidence,
+                                    autoSkipRect = chosen.tapRect,
+                                    autoSkipSource = chosen.sourceLabel,
+                                    lastAction = "Auto Skip tapped '${chosen.label}' ($cx, $cy)",
+                                    timestamp = t,
+                                    source = "AUTO_SKIP"
+                                )
+                            }
+                            delay(600L)
+                            RuntimeState.clearHighlights()
+                        } else {
+                            RuntimeState.updateDiagnostics {
+                                it.copy(
+                                    autoSkipStatus = AutoSkipStatus.REJECTED,
+                                    autoSkipDetail = "Gesture cancelled for '${chosen.label}' at ($cx, $cy)",
+                                    autoSkipConfidence = chosen.confidence,
+                                    autoSkipRect = chosen.tapRect,
+                                    autoSkipSource = chosen.sourceLabel
+                                )
+                            }
+                            delay(450L)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun loadReferenceFrame(ref: SkipReference): PixelFrame? {
+        synchronized(templateCache) {
+            templateCache[ref.id]?.let { return it }
+            val bmp = runCatching { BitmapFactory.decodeFile(ref.imagePath) }.getOrNull() ?: return null
+            return try {
+                val frame = bitmapToPixelFrame(bmp)
+                templateCache[ref.id] = frame
+                frame
+            } finally {
+                bmp.recycle()
+            }
+        }
+    }
+
+    private fun bitmapToPixelFrame(bitmap: Bitmap): PixelFrame {
+        val w = bitmap.width
+        val h = bitmap.height
+        val pixels = IntArray(w * h)
+        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+        return PixelFrame(w, h, pixels)
+    }
+
+    /**
+     * Detects completely black/uniform frames typical of FLAG_SECURE protected windows.
+     */
+    private fun isProtectedOrBlankFrame(bitmap: Bitmap): Boolean {
+        val w = bitmap.width
+        val h = bitmap.height
+        if (w < 16 || h < 16) return true
+        val stepX = (w / 12).coerceAtLeast(1)
+        val stepY = (h / 12).coerceAtLeast(1)
+        var nonBlackCount = 0
+        var y = stepY / 2
+        while (y < h) {
+            var x = stepX / 2
+            while (x < w) {
+                val px = bitmap.getPixel(x, y)
+                val r = (px shr 16) and 0xFF
+                val g = (px shr 8) and 0xFF
+                val b = px and 0xFF
+                if (r > 6 || g > 6 || b > 6) {
+                    nonBlackCount++
+                    if (nonBlackCount >= 3) return false
+                }
+                x += stepX
+            }
+            y += stepY
+        }
+        return true
+    }
+
+    fun release() {
+        shutdownAll()
+        ocrEngine.close()
+    }
+}
