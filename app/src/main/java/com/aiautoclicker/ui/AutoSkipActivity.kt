@@ -1,5 +1,8 @@
 package com.aiautoclicker.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -17,6 +20,10 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
+import com.adskipper.universal.DebugLog
+import com.adskipper.universal.Engine
+import com.adskipper.universal.EngineState
+import com.adskipper.universal.Prefs
 import com.aiautoclicker.AiAutoClickerApp
 import com.aiautoclicker.R
 import com.aiautoclicker.core.RuntimeState
@@ -31,9 +38,16 @@ import kotlinx.coroutines.launch
 import java.io.File
 import java.io.FileOutputStream
 
+/**
+ * Unified Smart Ad Skipper configuration, statistics, reference templates, and debug log screen.
+ * Drives [Engine] directly on Cliski's shared [ScreenCaptureService].
+ */
 class AutoSkipActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityAutoSkipBinding
+    private var updatingSwitch = false
+
+    private val engineListener: () -> Unit = { refreshEngineUi() }
 
     private val pickImageLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -56,6 +70,17 @@ class AutoSkipActivity : AppCompatActivity() {
         observeState()
     }
 
+    override fun onStart() {
+        super.onStart()
+        Engine.addListener(engineListener)
+        refreshEngineUi()
+    }
+
+    override fun onStop() {
+        Engine.removeListener(engineListener)
+        super.onStop()
+    }
+
     override fun onResume() {
         super.onResume()
         val repo = AiAutoClickerApp.instance.repository
@@ -63,41 +88,41 @@ class AutoSkipActivity : AppCompatActivity() {
         RuntimeState.setSettings(s)
         RuntimeState.setSkipReferences(repo.loadSkipReferences())
         updateRegionLabel(s.autoSkipRegion != null)
+        refreshEngineUi()
     }
 
     private fun bindControls() {
         val repo = AiAutoClickerApp.instance.repository
         val s = repo.loadSettings()
 
-        binding.swAutoSkipEnabled.isChecked = s.autoSkipEnabled
+        setMasterSwitch(Engine.state != EngineState.STOPPED || s.autoSkipEnabled)
         binding.swUseA11y.isChecked = s.autoSkipUseAccessibility
         binding.swUseOcr.isChecked = s.autoSkipUseOcr
         binding.swUseTemplate.isChecked = s.autoSkipUseTemplateMatching
-        binding.swSkipTestMode.isChecked = s.autoSkipTestMode
-
-        val confPct = (s.autoSkipTemplateThreshold * 100).toInt().coerceIn(60, 100)
-        binding.sbTemplateConf.progress = confPct - 60
-        binding.tvTemplateConfLabel.text = "Visual match confidence: $confPct%"
-
-        val stab = s.autoSkipStabilityFrames.coerceIn(1, 5)
-        binding.sbStability.progress = stab - 1
-        binding.tvStabilityLabel.text = "Stability frames required: $stab"
-
-        val cdMs = s.autoSkipCooldownMs.coerceIn(500L, 9500L)
-        binding.sbCooldown.progress = ((cdMs - 500L) / 100L).toInt()
-        binding.tvCooldownLabel.text = "Cooldown after tap: $cdMs ms"
+        binding.swSkipTestMode.isChecked = Prefs.testMode
 
         binding.swAutoSkipEnabled.setOnCheckedChangeListener { _, checked ->
-            val updated = repo.updateSettings { it.copy(autoSkipEnabled = checked) }
-            RuntimeState.setSettings(updated)
-            if (checked) {
-                AiAutoClickerApp.instance.automationEngine.startAutoSkipIfEnabled()
-                if ((updated.autoSkipUseOcr || updated.autoSkipUseTemplateMatching) && !RuntimeState.screenCaptureActive.value) {
-                    ProjectionPermissionActivity.launch(this, startAutoSkipOnGrant = true)
-                }
+            if (updatingSwitch) return@setOnCheckedChangeListener
+            setAutoSkipActive(checked)
+        }
+
+        binding.btnSkipStart.setOnClickListener { setAutoSkipActive(true) }
+        binding.btnSkipPause.setOnClickListener { Engine.pause() }
+        binding.btnSkipResume.setOnClickListener {
+            if (Engine.state == EngineState.PAUSED) {
+                Engine.resume()
             } else {
-                AiAutoClickerApp.instance.automationEngine.stopAutoSkip()
+                setAutoSkipActive(true)
             }
+        }
+        binding.btnSkipStop.setOnClickListener { setAutoSkipActive(false) }
+
+        binding.btnSkipResetStats.setOnClickListener { Engine.resetStats() }
+        binding.btnSkipClearLog.setOnClickListener { DebugLog.clear() }
+        binding.btnSkipCopyLog.setOnClickListener {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText("Cliski Ad Skipper log", DebugLog.dump(150)))
+            Toast.makeText(this, "Log copied", Toast.LENGTH_SHORT).show()
         }
 
         binding.swUseA11y.setOnCheckedChangeListener { _, checked ->
@@ -110,44 +135,31 @@ class AutoSkipActivity : AppCompatActivity() {
             RuntimeState.setSettings(repo.updateSettings { it.copy(autoSkipUseTemplateMatching = checked) })
         }
         binding.swSkipTestMode.setOnCheckedChangeListener { _, checked ->
+            Prefs.testMode = checked
             RuntimeState.setSettings(repo.updateSettings { it.copy(autoSkipTestMode = checked) })
+            refreshEngineUi()
         }
 
-        binding.sbTemplateConf.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                val pct = 60 + progress
-                binding.tvTemplateConfLabel.text = "Visual match confidence: $pct%"
-                if (fromUser) {
-                    RuntimeState.setSettings(repo.updateSettings { it.copy(autoSkipTemplateThreshold = pct / 100f) })
-                }
-            }
-            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
-            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
-        })
-
-        binding.sbStability.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                val frames = progress + 1
-                binding.tvStabilityLabel.text = "Stability frames required: $frames"
-                if (fromUser) {
-                    RuntimeState.setSettings(repo.updateSettings { it.copy(autoSkipStabilityFrames = frames) })
-                }
-            }
-            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
-            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
-        })
-
-        binding.sbCooldown.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                val ms = 500L + progress * 100L
-                binding.tvCooldownLabel.text = "Cooldown after tap: $ms ms"
-                if (fromUser) {
-                    RuntimeState.setSettings(repo.updateSettings { it.copy(autoSkipCooldownMs = ms) })
-                }
-            }
-            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
-            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
-        })
+        bindSeek(
+            binding.sbSkipThr, binding.tvSkipThrLabel, 40,
+            { Prefs.threshold }, { Prefs.threshold = it },
+            { "Confidence needed to tap: $it%" }
+        )
+        bindSeek(
+            binding.sbSkipTimeout, binding.tvSkipTimeoutLabel, 20,
+            { Prefs.timeoutSec }, { Prefs.timeoutSec = it },
+            { "Give up on one ad after: $it s" }
+        )
+        bindSeek(
+            binding.sbSkipMaxTaps, binding.tvSkipMaxTapsLabel, 1,
+            { Prefs.maxTaps }, { Prefs.maxTaps = it },
+            { "Max taps per ad: $it" }
+        )
+        bindSeek(
+            binding.sbSkipIdle, binding.tvSkipIdleLabel, 1,
+            { Prefs.idleSec }, { Prefs.idleSec = it },
+            { "Idle screen check every: $it s" }
+        )
 
         binding.btnSelectSkipRegion.setOnClickListener {
             if (!Settings.canDrawOverlays(this)) {
@@ -197,15 +209,61 @@ class AutoSkipActivity : AppCompatActivity() {
         }
     }
 
-    private fun observeState() {
-        lifecycleScope.launch {
-            RuntimeState.diagnostics.collectLatest { d ->
-                binding.tvSkipLiveStatus.text = "Status: ${d.autoSkipStatus.displayLabel}" +
-                    if (d.autoSkipConfidence > 0f) " (${(d.autoSkipConfidence * 100).toInt()}%)" else ""
-                binding.tvSkipDetail.text = d.autoSkipDetail
+    private fun setAutoSkipActive(enabled: Boolean) {
+        val repo = AiAutoClickerApp.instance.repository
+        val updated = repo.updateSettings { it.copy(autoSkipEnabled = enabled) }
+        RuntimeState.setSettings(updated)
+        if (enabled) {
+            AiAutoClickerApp.instance.automationEngine.startAutoSkipIfEnabled()
+            if ((updated.autoSkipUseOcr || updated.autoSkipUseTemplateMatching) && !RuntimeState.screenCaptureActive.value) {
+                ProjectionPermissionActivity.launch(this, startAutoSkipOnGrant = true)
             }
+        } else {
+            AiAutoClickerApp.instance.automationEngine.stopAutoSkip()
         }
+        refreshEngineUi()
+    }
 
+    private fun bindSeek(
+        seek: SeekBar,
+        label: TextView,
+        min: Int,
+        get: () -> Int,
+        set: (Int) -> Unit,
+        fmt: (Int) -> String
+    ) {
+        seek.progress = (get() - min).coerceAtLeast(0)
+        label.text = fmt(get())
+        seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
+                val v = p + min
+                label.text = fmt(v)
+                if (fromUser) set(v)
+            }
+            override fun onStartTrackingTouch(s: SeekBar?) = Unit
+            override fun onStopTrackingTouch(s: SeekBar?) = Unit
+        })
+    }
+
+    private fun setMasterSwitch(checked: Boolean) {
+        updatingSwitch = true
+        binding.swAutoSkipEnabled.isChecked = checked
+        updatingSwitch = false
+    }
+
+    private fun refreshEngineUi() {
+        val st = Engine.state
+        setMasterSwitch(st != EngineState.STOPPED || RuntimeState.settings.value.autoSkipEnabled)
+        val suffix = if (Prefs.testMode) " (test mode)" else ""
+        binding.tvSkipLiveStatus.text = "Status: ${Engine.status}$suffix"
+        binding.tvSkipAds.text = Engine.adsDetected.toString()
+        binding.tvSkipTaps.text = Engine.taps.toString()
+        binding.tvSkipDismissed.text = Engine.dismissed.toString()
+        binding.tvSkipScans.text = "Scans: ${Engine.scans}"
+        binding.tvSkipLog.text = DebugLog.dump(40)
+    }
+
+    private fun observeState() {
         lifecycleScope.launch {
             RuntimeState.skipReferences.collectLatest { refs ->
                 renderReferences(refs)
@@ -277,6 +335,7 @@ class AutoSkipActivity : AppCompatActivity() {
                 isChecked = ref.enabled
                 setOnCheckedChangeListener { _, checked ->
                     RuntimeState.setSkipReferences(repo.toggleSkipReference(ref.id, checked))
+                    Engine.invalidateTemplateCache()
                 }
             }
             row.addView(sw)

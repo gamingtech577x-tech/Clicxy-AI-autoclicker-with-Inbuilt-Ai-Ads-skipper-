@@ -1,10 +1,19 @@
 package com.adskipper.universal
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import com.aiautoclicker.core.AutoSkipStatus
+import com.aiautoclicker.core.PixelRect
+import com.aiautoclicker.core.RuntimeState
+import com.aiautoclicker.core.SkipReference
+import com.aiautoclicker.engine.GeometryUtils
+import com.aiautoclicker.engine.PixelFrame
+import com.aiautoclicker.engine.TemplateMatcher
+import com.aiautoclicker.service.ScreenCaptureService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -23,11 +32,13 @@ import kotlin.math.min
 enum class EngineState { STOPPED, RUNNING, PAUSED }
 
 /**
- * The single detection engine. The app screen and the floating menu both drive this object.
+ * The unified Ad Skipper detection engine in Cliski.
  *
- * Loop: cheap accessibility scan -> (only if an ad looks likely, or every few seconds) screenshot + OCR + icon scan
- * -> fuse results -> tap only when confident -> re-scan. An "ad session" lasts until the ad signals are gone,
- * the timeout passes, or the max tap count is reached.
+ * Uses Cliski's shared [ScreenCaptureService] (single MediaProjection) and unified
+ * [AdAccessibilityService] bridge so Auto Clicker and Ad Skipper can run simultaneously
+ * without revoking each other's screen capture.
+ *
+ * Also supports optional user-cropped reference templates via [TemplateMatcher].
  */
 object Engine {
     @Volatile var state = EngineState.STOPPED
@@ -63,6 +74,7 @@ object Engine {
     private var lastHeavyAt = 0L
     private var lastTapAt = 0L
     private var lastTapSig: IntArray? = null
+    private var lastFrameSeq = -1L
     private var cache: Cache? = null
     private val history = HashMap<String, TapRec>()
     private var lastBlock: String? = null
@@ -75,10 +87,19 @@ object Engine {
     private var lastVendingLog = ""
     private var lastBlankLogAt = 0L
 
+    private val templateCache = LinkedHashMap<String, PixelFrame>()
+
+    fun invalidateTemplateCache() {
+        synchronized(templateCache) {
+            templateCache.clear()
+        }
+    }
+
     fun addListener(l: () -> Unit) { listeners.addIfAbsent(l) }
     fun removeListener(l: () -> Unit) { listeners.remove(l) }
 
     fun notifyChanged() {
+        RuntimeState.setAdDetectedActive(state == EngineState.RUNNING && session != null)
         if (pendingNotify.compareAndSet(false, true)) {
             main.post {
                 pendingNotify.set(false)
@@ -95,9 +116,24 @@ object Engine {
         notifyChanged()
     }
 
-    private fun setStatus(s: String) {
+    private fun setStatus(
+        s: String,
+        diagStatus: AutoSkipStatus = if (state == EngineState.RUNNING) AutoSkipStatus.SCANNING else AutoSkipStatus.DISABLED,
+        conf: Float = 0f,
+        rect: PixelRect? = null,
+        source: String = ""
+    ) {
         if (s != status) {
             status = s
+            RuntimeState.updateDiagnostics {
+                it.copy(
+                    autoSkipStatus = diagStatus,
+                    autoSkipDetail = s,
+                    autoSkipConfidence = conf,
+                    autoSkipRect = rect,
+                    autoSkipSource = source
+                )
+            }
             notifyChanged()
         }
     }
@@ -109,6 +145,7 @@ object Engine {
         lastHeavyAt = 0L
         lastTapAt = 0L
         lastTapSig = null
+        lastFrameSeq = -1L
         cache = null
         history.clear()
         lastBlock = null
@@ -120,21 +157,24 @@ object Engine {
         lastAppLog = ""
         DismissVerifier.reset()
         Safety.resetLog()
+        RuntimeState.setAdDetectedActive(false)
     }
 
-    // ---------- controls (used by the app screen AND the floating menu) ----------
+    // ---------- controls (used by the floating toolbar Skip button & AutoSkipActivity) ----------
 
     @Synchronized
     fun start(): Boolean {
         if (state == EngineState.PAUSED) { resume(); return true }
         if (state == EngineState.RUNNING) return true
-        if (!MonitorService.isRunning) {
-            DebugLog.add("Cannot start: switch on 'Enable Ad Skipper' first")
-            return false
-        }
         resetSessionState()
         state = EngineState.RUNNING
         status = "Monitoring - no advertisement"
+        RuntimeState.updateDiagnostics {
+            it.copy(
+                autoSkipStatus = AutoSkipStatus.SCANNING,
+                autoSkipDetail = status
+            )
+        }
         DebugLog.add("START (test mode: ${Prefs.testMode}, threshold ${Prefs.threshold}%)")
         job = scope.launch { runLoop() }
         notifyChanged()
@@ -145,7 +185,14 @@ object Engine {
     fun pause() {
         if (state != EngineState.RUNNING) return
         state = EngineState.PAUSED
+        RuntimeState.setAdDetectedActive(false)
         status = "Paused"
+        RuntimeState.updateDiagnostics {
+            it.copy(
+                autoSkipStatus = AutoSkipStatus.DISABLED,
+                autoSkipDetail = "Paused"
+            )
+        }
         DebugLog.add("PAUSE")
         notifyChanged()
     }
@@ -155,6 +202,12 @@ object Engine {
         if (state != EngineState.PAUSED) return
         state = EngineState.RUNNING
         status = "Monitoring - no advertisement"
+        RuntimeState.updateDiagnostics {
+            it.copy(
+                autoSkipStatus = AutoSkipStatus.SCANNING,
+                autoSkipDetail = status
+            )
+        }
         DebugLog.add("RESUME")
         notifyChanged()
     }
@@ -165,7 +218,18 @@ object Engine {
         state = EngineState.STOPPED
         job?.cancel()
         job = null
+        session = null
+        RuntimeState.setAdDetectedActive(false)
         status = "Stopped"
+        RuntimeState.updateDiagnostics {
+            it.copy(
+                autoSkipStatus = AutoSkipStatus.DISABLED,
+                autoSkipDetail = "Disabled",
+                autoSkipConfidence = 0f,
+                autoSkipRect = null,
+                autoSkipSource = ""
+            )
+        }
         DebugLog.add("STOP")
         notifyChanged()
     }
@@ -190,30 +254,29 @@ object Engine {
 
     private fun sticky(now: Long): Boolean = session != null && now - lastTapAt < 5000L
 
+    private fun toolbarMenuRect(): Rect? {
+        val r = RuntimeState.toolbarOverlayRect ?: return null
+        return Rect(r.left - 10, r.top - 10, r.right + 10, r.bottom + 10)
+    }
+
     private suspend fun tick(): Long {
         val now = SystemClock.elapsedRealtime()
+        val settings = RuntimeState.settings.value
         val svc = AdAccessibilityService.instance
         if (svc == null) {
-            setStatus("Accessibility service is not connected")
+            setStatus("Accessibility service is not connected", AutoSkipStatus.WAITING_FOR_PERMISSION)
             return 1500L
         }
-        val cap = MonitorService.capturer
-        if (cap == null) {
-            setStatus("Screen capture is not active")
-            return 1500L
-        }
-        scans++
-        var sw = cap.realW
-        var sh = cap.realH
-        val menu = MonitorService.menuBounds()
+        val capSvc = ScreenCaptureService.instance
+        var sw = capSvc?.realWidth?.takeIf { it > 0 } ?: App.instance.resources.displayMetrics.widthPixels
+        var sh = capSvc?.realHeight?.takeIf { it > 0 } ?: App.instance.resources.displayMetrics.heightPixels
+        val menu = toolbarMenuRect()
 
         // ---- Layer 1 (cheap, every tick) ----
         val snap = AccessibilityDetector.scan(svc, menu, sw, sh)
         val winClass = if (AdAccessibilityService.lastPkg == snap.pkg) AdAccessibilityService.lastClass else ""
 
         // ---- Safety: never act on payment / password / protected apps ----
-        // The Play Store's install sheet that pops up INSIDE an ad is owned by the Play Store package. It is only
-        // treated as an overlay when another app window is visible underneath it (or the window is an inline sheet).
         val playOverlay = snap.pkg.contains("vending") &&
             (snap.pkgs.distinct().size >= 2 || winClass.lowercase().contains("inline"))
         if (snap.pkg.contains("vending")) {
@@ -224,97 +287,133 @@ object Engine {
         val block = AdContext.blockReason(snap.pkg, Labels.normalize(snap.texts.joinToString(" ")), playOverlay)
         if (block != null) {
             if (block != lastBlock) { DebugLog.add("Not scanning: $block"); lastBlock = block }
-            setStatus("Ignoring protected screen")
+            setStatus("Ignoring protected screen", AutoSkipStatus.REJECTED)
             return 1200L
         }
         lastBlock = null
 
         val accAd = AdContext.score(snap.texts, snap.ids, snap.sdkHint, winClass, snap.countdown, sticky(now))
 
-        // ---- Layers 2 and 3 (heavy) only when useful ----
-        val heavy = session != null || accAd.score >= 0.2f || now < hotUntil || now - lastHeavyAt >= Prefs.idleMs
-        var cands: List<Candidate> = snap.candidates
+        // Respect user's accessibility toggle for candidates (still keeps safety/ad context!)
+        var cands: List<Candidate> = if (settings.autoSkipUseAccessibility) snap.candidates else emptyList()
         var adResult = accAd
         var sig: IntArray? = null
         var scannedHeavy = false
-        val zones = ArrayList<android.graphics.Rect>(snap.forbidden)
+        val zones = ArrayList<Rect>(snap.forbidden)
 
-        if (heavy) {
-            val frame = cap.grab()
-            if (frame == null) {
-                if (!warnedNoFrame) { DebugLog.add("No screen frame available yet"); warnedNoFrame = true }
+        val needHeavy = (settings.autoSkipUseOcr || settings.autoSkipUseTemplateMatching) &&
+            (session != null || accAd.score >= 0.2f || now < hotUntil || now - lastHeavyAt >= Prefs.idleMs)
+
+        if (needHeavy) {
+            if (capSvc == null || !RuntimeState.screenCaptureActive.value) {
+                if (!warnedNoFrame) {
+                    DebugLog.add("Screen capture not active yet — using Accessibility only until granted")
+                    warnedNoFrame = true
+                }
             } else {
-                warnedNoFrame = false
-                lastHeavyAt = now
-                val s = signature(frame.bitmap)
-                sig = s
-                if (isBlank(s)) {
-                    if (!warnedBlank || now - lastBlankLogAt > 8000L) {
-                        DebugLog.add("Blank/black frame: protected content or capture limited. OCR and icon scan skipped - only the accessibility tree can be used for this screen")
-                        warnedBlank = true
-                        lastBlankLogAt = now
-                    }
+                val cap = capSvc.captureFrameInfo(hideOverlaysTemporarily = false)
+                if (cap == null) {
+                    if (!warnedNoFrame) { DebugLog.add("No screen frame available yet"); warnedNoFrame = true }
                 } else {
-                    warnedBlank = false
-                    reportTransition(s)
-                    // The capturer may have just re-configured (rotation): always use the size that matches THIS frame.
-                    sw = cap.realW
-                    sh = cap.realH
-                    val bw = frame.bitmap.width
-                    val bh = frame.bitmap.height
-                    val coordMsg = "Coordinates: real screen ${sw}x$sh, capture bitmap ${bw}x$bh, scale x=${"%.3f".format(sw.toFloat() / bw)} y=${"%.3f".format(sh.toFloat() / bh)}, density ${"%.2f".format(App.instance.resources.displayMetrics.density)}. All candidate/tap coordinates below are REAL screen pixels"
-                    if (coordMsg != lastCoordLog) { DebugLog.add(coordMsg); lastCoordLog = coordMsg }
-                    if (!Coords.aspectMatches(bw, bh, sw, sh)) {
-                        DebugLog.add("Coordinate mismatch: capture ${bw}x$bh does not match screen ${sw}x$sh. Skipping this frame instead of guessing")
-                        return Prefs.activeMs
+                    try {
+                        warnedNoFrame = false
+                        lastHeavyAt = now
+                        val s = signature(cap.bitmap)
+                        sig = s
+                        if (isBlank(s)) {
+                            if (!warnedBlank || now - lastBlankLogAt > 8000L) {
+                                DebugLog.add("Blank/black frame: protected content or capture limited. OCR and icon scan skipped - only the accessibility tree can be used for this screen")
+                                warnedBlank = true
+                                lastBlankLogAt = now
+                            }
+                        } else {
+                            warnedBlank = false
+                            reportTransition(s)
+                            sw = cap.realWidth
+                            sh = cap.realHeight
+                            val bw = cap.bitmap.width
+                            val bh = cap.bitmap.height
+                            val coordMsg = "Coordinates: real screen ${sw}x$sh, capture bitmap ${bw}x$bh, scale x=${"%.3f".format(sw.toFloat() / bw)} y=${"%.3f".format(sh.toFloat() / bh)}, density ${"%.2f".format(App.instance.resources.displayMetrics.density)}. All candidate/tap coordinates below are REAL screen pixels"
+                            if (coordMsg != lastCoordLog) { DebugLog.add(coordMsg); lastCoordLog = coordMsg }
+                            if (!Coords.aspectMatches(bw, bh, sw, sh)) {
+                                DebugLog.add("Coordinate mismatch: capture ${bw}x$bh does not match screen ${sw}x$sh. Skipping this frame instead of guessing")
+                                return Prefs.activeMs
+                            }
+                            scannedHeavy = true
+                            val isFresh = cap.frameSequence != lastFrameSeq || cache == null
+                            lastFrameSeq = cap.frameSequence
+                            val old = cache
+                            val c: Cache = if (!isFresh && old != null) {
+                                old
+                            } else {
+                                val frame = Frame(cap.bitmap, 1f / cap.scaleX, isFresh)
+                                val ocr = if (settings.autoSkipUseOcr) {
+                                    OcrDetector.analyze(frame, menu, sw, sh)
+                                } else {
+                                    OcrDetector.OcrResult(emptyList(), emptyList(), false, emptyList())
+                                }
+                                val icons = if (settings.autoSkipUseTemplateMatching) {
+                                    IconDetector.analyze(frame, menu, sw, sh)
+                                } else {
+                                    emptyList()
+                                }
+                                val visualList = ArrayList<Candidate>()
+                                if (settings.autoSkipUseTemplateMatching) {
+                                    visualList.addAll(XIconDetector.analyze(frame, menu, sw, sh))
+                                    visualList.addAll(SkipIconDetector.analyze(frame, menu, sw, sh))
+                                    visualList.addAll(matchCustomTemplates(cap.bitmap, cap.scaleX, cap.scaleY, sw, sh, menu))
+                                }
+                                val fresh = Cache(ocr, icons, visualList)
+                                cache = fresh
+                                fresh
+                            }
+                            adResult = AdContext.score(
+                                snap.texts + c.ocr.texts, snap.ids, snap.sdkHint, winClass,
+                                snap.countdown || c.ocr.countdown, sticky(now)
+                            )
+                            // ---- Layer 3c: app-install advertisement recognition ----
+                            val app = AppInstallDetector.analyze(snap.texts + c.ocr.texts, c.ocr.lines, sw, sh)
+                            if (app.isAd) {
+                                adResult = AdContext.Result(
+                                    minOf(1f, adResult.score + app.boost),
+                                    adResult.reasons + "app-install ad (${app.indicators.joinToString("+")})",
+                                    adResult.countdown
+                                )
+                                val m = AppInstallDetector.describe(app)
+                                if (m != lastAppLog) { DebugLog.add(m); lastAppLog = m }
+                            } else lastAppLog = ""
+                            for (l in c.ocr.lines) if (Safety.isForbiddenLabel(l.text)) zones.add(l.rect)
+                            val textRects = ArrayList<Rect>()
+                            for (ln in c.ocr.lines) {
+                                if (Labels.classify(ln.text) != null) continue
+                                if (ln.words.isEmpty()) textRects.add(ln.rect)
+                                else for (w in ln.words) if (w.text.trim().length >= 2) textRects.add(w.rect)
+                            }
+                            val builtInVisual = c.visual.filter { it.note != "custom template" }
+                            val customVisual = c.visual.filter { it.note == "custom template" }
+                            val verified = DismissVerifier.verify(
+                                builtInVisual, isFresh, adResult.score, app, zones, textRects, sw, sh
+                            )
+                            val oldIcons = c.icons.filter { ic -> verified.none { v -> Rect.intersects(v.rect, ic.rect) } }
+                            cands = cands + c.ocr.cands + oldIcons + verified + customVisual
+                            logOcr(c)
+                        }
+                    } finally {
+                        cap.bitmap.recycle()
                     }
-                    scannedHeavy = true
-                    val old = cache
-                    val isFresh = frame.changed || old == null
-                    val c: Cache = if (!isFresh && old != null) {
-                        old
-                    } else {
-                        val ocr = OcrDetector.analyze(frame, menu, sw, sh)
-                        val icons = IconDetector.analyze(frame, menu, sw, sh)
-                        val visual = XIconDetector.analyze(frame, menu, sw, sh) + SkipIconDetector.analyze(frame, menu, sw, sh)
-                        val fresh = Cache(ocr, icons, visual)
-                        cache = fresh
-                        fresh
-                    }
-                    adResult = AdContext.score(
-                        snap.texts + c.ocr.texts, snap.ids, snap.sdkHint, winClass,
-                        snap.countdown || c.ocr.countdown, sticky(now)
-                    )
-                    // ---- Layer 3c: app-install advertisement recognition (needs several independent indicators) ----
-                    val app = AppInstallDetector.analyze(snap.texts + c.ocr.texts, c.ocr.lines, sw, sh)
-                    if (app.isAd) {
-                        adResult = AdContext.Result(
-                            minOf(1f, adResult.score + app.boost),
-                            adResult.reasons + "app-install ad (${app.indicators.joinToString("+")})",
-                            adResult.countdown
-                        )
-                        val m = AppInstallDetector.describe(app)
-                        if (m != lastAppLog) { DebugLog.add(m); lastAppLog = m }
-                    } else lastAppLog = ""
-                    for (l in c.ocr.lines) if (Safety.isForbiddenLabel(l.text)) zones.add(l.rect)
-                    val textRects = ArrayList<Rect>()
-                    for (ln in c.ocr.lines) {
-                        if (Labels.classify(ln.text) != null) continue
-                        if (ln.words.isEmpty()) textRects.add(ln.rect)
-                        else for (w in ln.words) if (w.text.trim().length >= 2) textRects.add(w.rect)
-                    }
-                    val verified = DismissVerifier.verify(
-                        c.visual, isFresh, adResult.score, app, zones, textRects, sw, sh
-                    )
-                    // a visual candidate replaces any older ICON candidate at the same spot
-                    val oldIcons = c.icons.filter { ic -> verified.none { v -> Rect.intersects(v.rect, ic.rect) } }
-                    cands = snap.candidates + c.ocr.cands + oldIcons + verified
-                    logOcr(c)
                 }
             }
         }
 
-        // ---- Safety gate: coordinates must be on screen and never on Install/Open/Buy/Download-style controls ----
+        // Apply optional user-selected Auto Skip scan region
+        val regionNorm = settings.autoSkipRegion
+        if (regionNorm != null) {
+            val pr = GeometryUtils.toPixelRect(regionNorm, sw, sh)
+            val rr = Rect(pr.left, pr.top, pr.right, pr.bottom)
+            cands = cands.filter { it.pending || rr.contains(it.tapRect.centerX(), it.tapRect.centerY()) }
+        }
+
+        // ---- Safety gate ----
         cands = Safety.filter(cands, zones, sw, sh)
 
         // ---- Session state machine ----
@@ -327,15 +426,18 @@ object Engine {
                 session = s
                 adsDetected++
                 hotUntil = now + 4000L
+                RuntimeState.setAdDetectedActive(true)
                 DebugLog.add("AD DETECTED score=${"%.2f".format(ad)} (${adResult.reasons.joinToString()})")
                 notifyChanged()
             } else {
+                RuntimeState.setAdDetectedActive(false)
                 if (ad >= 0.25f) hotUntil = max(hotUntil, now + 3000L)
                 setStatus(if (ad >= 0.25f) "Possible ad - watching" else "Monitoring - no advertisement")
                 return if (hotUntil > now) Prefs.activeMs else 1000L
             }
         } else {
             s = existing
+            RuntimeState.setAdDetectedActive(true)
             if (scannedHeavy) {
                 if (ad < 0.2f && !adResult.countdown) s.lowScans++ else s.lowScans = 0
                 if (s.lowScans >= 3) {
@@ -359,10 +461,72 @@ object Engine {
         val chosen = verdict.chosen
         if (chosen == null) {
             val waiting = adResult.countdown || cands.any { it.pending }
-            setStatus(if (waiting) "Ad detected - waiting for Skip button" else "Ad detected - looking for a safe dismiss control")
+            setStatus(
+                if (waiting) "Ad detected - waiting for Skip button" else "Ad detected - looking for a safe dismiss control",
+                AutoSkipStatus.CANDIDATE_FOUND
+            )
             return Prefs.activeMs
         }
-        return attemptTap(svc, chosen, sig, now, s)
+        return attemptTap(svc, chosen, sig, now, s, capSvc)
+    }
+
+    private fun matchCustomTemplates(
+        bmp: Bitmap,
+        scaleX: Float,
+        scaleY: Float,
+        sw: Int,
+        sh: Int,
+        menu: Rect?
+    ): List<Candidate> {
+        val refs = RuntimeState.skipReferences.value.filter { it.enabled }
+        if (refs.isEmpty()) return emptyList()
+
+        val w = bmp.width
+        val h = bmp.height
+        val px = IntArray(w * h)
+        bmp.getPixels(px, 0, w, 0, 0, w, h)
+        val screenFrame = PixelFrame(w, h, px)
+        val out = ArrayList<Candidate>()
+
+        for (ref in refs) {
+            val tplFrame = loadTemplateFrame(ref) ?: continue
+            val res = TemplateMatcher.match(
+                screen = screenFrame,
+                template = tplFrame,
+                threshold = ref.confidenceThreshold.coerceIn(0.60f, 0.99f)
+            )
+            if (res.matched && res.bounds != null) {
+                val b = res.bounds
+                val realRect = Rect(
+                    (b.left * scaleX).toInt().coerceIn(0, sw),
+                    (b.top * scaleY).toInt().coerceIn(0, sh),
+                    (b.right * scaleX).toInt().coerceIn(0, sw),
+                    (b.bottom * scaleY).toInt().coerceIn(0, sh)
+                )
+                if (menu != null && Rect.intersects(menu, realRect)) continue
+                out.add(Candidate(Source.VISUAL, ref.name, realRect, res.confidence, note = "custom template"))
+            }
+        }
+        return out
+    }
+
+    private fun loadTemplateFrame(ref: SkipReference): PixelFrame? {
+        synchronized(templateCache) {
+            templateCache[ref.id]?.let { return it }
+        }
+        val bmp = runCatching { BitmapFactory.decodeFile(ref.imagePath) }.getOrNull() ?: return null
+        return try {
+            val w = bmp.width
+            val h = bmp.height
+            if (w < 6 || h < 6) return null
+            val px = IntArray(w * h)
+            bmp.getPixels(px, 0, w, 0, 0, w, h)
+            val pf = PixelFrame(w, h, px)
+            synchronized(templateCache) { templateCache[ref.id] = pf }
+            pf
+        } finally {
+            bmp.recycle()
+        }
     }
 
     private suspend fun attemptTap(
@@ -370,13 +534,14 @@ object Engine {
         f: Decision.Fused,
         sig: IntArray?,
         now: Long,
-        s: Session
+        s: Session,
+        capNow: ScreenCaptureService?
     ): Long {
         val key = "${f.tapX / 48}_${f.tapY / 48}_${Labels.normalize(f.label).take(10)}"
         val rec = history[key]
         if (rec != null) {
             if (now - rec.at < 2500L) {
-                setStatus("Waiting for the screen to react")
+                setStatus("Waiting for the screen to react", AutoSkipStatus.SCANNING)
                 return Prefs.activeMs
             }
             val recSig = rec.sig
@@ -384,27 +549,32 @@ object Engine {
             if (rec.count >= 3 || (rec.count >= 2 && unchanged)) {
                 val m = "Not tapping '${f.label}' again: already tapped ${rec.count}x and nothing changed"
                 if (m != lastVerdictLog) { DebugLog.add(m); lastVerdictLog = m }
-                setStatus("Ad detected - dismiss control not responding")
+                setStatus("Ad detected - dismiss control not responding", AutoSkipStatus.REJECTED)
                 return Prefs.activeMs
             }
         }
 
-        val capNow = MonitorService.capturer
-        val badCoord = if (capNow == null) null else Coords.check(f.rect, f.tapX, f.tapY, capNow.realW, capNow.realH)
+        val realW = capNow?.realWidth ?: App.instance.resources.displayMetrics.widthPixels
+        val realH = capNow?.realHeight ?: App.instance.resources.displayMetrics.heightPixels
+        val capW = capNow?.captureWidth ?: 0
+        val capH = capNow?.captureHeight ?: 0
+
+        val badCoord = Coords.check(f.rect, f.tapX, f.tapY, realW, realH)
         if (badCoord != null) {
             val m = "REFUSED to tap '${f.label}': $badCoord"
             if (m != lastVerdictLog) { DebugLog.add(m); lastVerdictLog = m }
-            setStatus("Ad detected - rejected an out-of-bounds control")
+            setStatus("Ad detected - rejected an out-of-bounds control", AutoSkipStatus.REJECTED)
             return Prefs.activeMs
         }
-        val where = "(${f.tapX},${f.tapY}) [${Coords.describe(f.tapX, f.tapY, capNow)}]"
+        val where = "(${f.tapX},${f.tapY}) [${Coords.describe(f.tapX, f.tapY, realW, realH, capW, capH)}]"
         val why = f.parts.joinToString("+") { "${it.source.name.take(3)}:${"%.2f".format(it.score)}" }
         val conf = "%.2f".format(f.confidence)
+        val pxRect = PixelRect(f.rect.left, f.rect.top, f.rect.right, f.rect.bottom)
 
         if (Prefs.testMode) {
             history[key] = TapRec(rec?.count ?: 0, now, sig)
             DebugLog.add("TEST MODE - would tap '${f.label}' at $where conf=$conf [$why] stage=${s.taps + 1}")
-            setStatus("TEST: would tap '${f.label}'")
+            setStatus("TEST: would tap '${f.label}'", AutoSkipStatus.CANDIDATE_FOUND, f.confidence, pxRect, why)
             return Prefs.activeMs
         }
 
@@ -418,11 +588,11 @@ object Engine {
             lastTapSig = sig
             hotUntil = t + 4000L
             DebugLog.add("TAP #$taps '${f.label}' at $where conf=$conf [$why]")
-            setStatus("Tapped '${f.label}' - re-scanning")
+            setStatus("Tapped '${f.label}' - re-scanning", AutoSkipStatus.TAPPED, f.confidence, pxRect, why)
             notifyChanged()
         } else {
             DebugLog.add("TAP FAILED at $where (gesture cancelled or not accepted)")
-            setStatus("Tap failed")
+            setStatus("Tap failed", AutoSkipStatus.ERROR)
         }
         return 600L
     }
@@ -431,12 +601,13 @@ object Engine {
         if (s.taps > 0) {
             dismissed++
             DebugLog.add("Ad dismissed after ${s.taps} tap(s): normal app content is back")
-            setStatus("Ad dismissed - monitoring")
+            setStatus("Ad dismissed - monitoring", AutoSkipStatus.SCANNING)
         } else {
             DebugLog.add("Ad is no longer visible (no tap was needed)")
-            setStatus("Monitoring - no advertisement")
+            setStatus("Monitoring - no advertisement", AutoSkipStatus.SCANNING)
         }
         session = null
+        RuntimeState.setAdDetectedActive(false)
         history.clear()
         hotUntil = 0L
         notifyChanged()
@@ -445,9 +616,10 @@ object Engine {
     private fun abortSession(reason: String, now: Long) {
         DebugLog.add("Ad session ended: $reason. Pausing detection for 10s")
         session = null
+        RuntimeState.setAdDetectedActive(false)
         history.clear()
         cooldownUntil = now + 10_000L
-        setStatus("Ad could not be dismissed - monitoring")
+        setStatus("Ad could not be dismissed - monitoring", AutoSkipStatus.SCANNING)
     }
 
     // ---------- logging helpers ----------

@@ -19,9 +19,27 @@ class AppRepository(context: Context) {
     @Synchronized
     fun loadSettings(): AppSettings {
         val json = prefs.getString(KEY_SETTINGS, null) ?: return AppSettings()
-        return runCatching {
+        val parsed = runCatching {
             gson.fromJson(json, AppSettings::class.java) ?: AppSettings()
         }.getOrDefault(AppSettings())
+        val defaultOrder = AppSettings.DEFAULT_TOOLBAR_ORDER
+        val rawOrder = parsed.toolbarOrder as List<String>?
+        val cleanOrder = buildList {
+            if (rawOrder != null) {
+                for (k in rawOrder) {
+                    if (k in defaultOrder && k !in this) add(k)
+                }
+            }
+            for (k in defaultOrder) {
+                if (k !in this) add(k)
+            }
+        }
+        val rawLayout = parsed.toolbarLayout as ToolbarLayout?
+        return parsed.copy(
+            toolbarScale = if (parsed.toolbarScale <= 0f) 0.82f else parsed.toolbarScale.coerceIn(0.60f, 1.45f),
+            toolbarLayout = rawLayout ?: ToolbarLayout.TWO_COLUMN,
+            toolbarOrder = cleanOrder
+        )
     }
 
     @Synchronized

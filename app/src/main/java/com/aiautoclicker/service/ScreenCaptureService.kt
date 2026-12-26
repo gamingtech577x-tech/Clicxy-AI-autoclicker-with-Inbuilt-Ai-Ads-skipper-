@@ -38,7 +38,8 @@ data class CapturedFrame(
     val realHeight: Int,
     val scaleX: Float,
     val scaleY: Float,
-    val isNewFrame: Boolean
+    val isNewFrame: Boolean,
+    val frameSequence: Long = 0L
 )
 
 class ScreenCaptureService : Service() {
@@ -55,10 +56,17 @@ class ScreenCaptureService : Service() {
     var realHeight: Int = 0
         private set
 
-    private var captureWidth = 0
-    private var captureHeight = 0
+    @Volatile
+    var captureWidth: Int = 0
+        private set
+
+    @Volatile
+    var captureHeight: Int = 0
+        private set
+
     private var displayDensity = 0
     private var lastFrameBitmap: Bitmap? = null
+    private var nextFrameSequence = 0L
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val captureMutex = Mutex()
@@ -125,6 +133,7 @@ class ScreenCaptureService : Service() {
                 RuntimeState.updateDiagnostics {
                     it.copy(statusMessage = "Screen capture ready (${captureWidth}×${captureHeight} in-memory)")
                 }
+                com.adskipper.universal.Engine.notifyChanged()
             }
         }
         return START_NOT_STICKY
@@ -281,6 +290,7 @@ class ScreenCaptureService : Service() {
         RuntimeState.updateDiagnostics {
             it.copy(statusMessage = reason)
         }
+        com.adskipper.universal.Engine.notifyChanged()
     }
 
     private fun ensureNotificationChannel() {

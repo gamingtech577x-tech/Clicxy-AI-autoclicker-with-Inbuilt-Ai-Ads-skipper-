@@ -157,10 +157,6 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(this, AutoSkipActivity::class.java))
         }
 
-        binding.btnUniversalAdSkipper.setOnClickListener {
-            startActivity(Intent(this, com.adskipper.universal.AdSkipperActivity::class.java))
-        }
-
         binding.btnSettings.setOnClickListener {
             startActivity(Intent(this, SettingsActivity::class.java))
         }

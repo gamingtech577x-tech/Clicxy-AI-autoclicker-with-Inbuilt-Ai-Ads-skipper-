@@ -23,6 +23,7 @@ class AiAutoClickerApp : Application() {
         // Note: toolbar visibility is NEVER automatically enabled on launch!
         val loadedSettings = repository.loadSettings()
         RuntimeState.setSettings(loadedSettings)
+        com.adskipper.universal.Prefs.testMode = loadedSettings.autoSkipTestMode
         RuntimeState.setTargetAreas(repository.loadTargetAreas())
         RuntimeState.setMacros(repository.loadMacros())
         RuntimeState.setSkipReferences(repository.loadSkipReferences())

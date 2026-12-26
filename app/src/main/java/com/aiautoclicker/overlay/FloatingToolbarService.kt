@@ -64,8 +64,14 @@ class FloatingToolbarService : Service() {
     private var skipIcon: ImageView? = null
     private var skipLabel: TextView? = null
     private var currentToolbarLayout: ToolbarLayout? = null
+    private var currentToolbarScale: Float = 0.82f
+    private var currentShowLabels: Boolean = true
+    private var currentToolbarOrder: List<String> = emptyList()
     private var isCollapsed: Boolean = false
     private var touchSlop: Int = 12
+
+    private val buttonViews = linkedMapOf<String, View>()
+    private var gridView: GridLayout? = null
 
     private val tapMarkerViews = linkedMapOf<String, Pair<View, WindowManager.LayoutParams>>()
     private var tapMarkers: List<TapMarker> = emptyList()
@@ -132,6 +138,9 @@ class FloatingToolbarService : Service() {
                 val settings = RuntimeState.settings.value
                 isCollapsed = settings.toolbarCollapsed
                 currentToolbarLayout = settings.toolbarLayout
+                currentToolbarScale = settings.toolbarScale
+                currentShowLabels = settings.toolbarShowLabels
+                currentToolbarOrder = settings.toolbarOrder
                 if (isCollapsed) {
                     showCollapsedHandle()
                 } else {
@@ -168,10 +177,24 @@ class FloatingToolbarService : Service() {
             }
         }
         serviceScope.launch {
+            RuntimeState.adDetectedActive.collectLatest { adActive ->
+                updateSkipUi(RuntimeState.settings.value.autoSkipEnabled, adActive)
+            }
+        }
+        serviceScope.launch {
             RuntimeState.settings.collectLatest { settings ->
-                updateSkipUi(settings.autoSkipEnabled)
-                if (toolbarView != null && currentToolbarLayout != settings.toolbarLayout && !isCollapsed) {
+                updateSkipUi(settings.autoSkipEnabled, RuntimeState.adDetectedActive.value)
+                val needsRebuild = toolbarView != null && !isCollapsed && (
+                    currentToolbarLayout != settings.toolbarLayout ||
+                        abs(currentToolbarScale - settings.toolbarScale) > 0.01f ||
+                        currentShowLabels != settings.toolbarShowLabels ||
+                        currentToolbarOrder != settings.toolbarOrder
+                    )
+                if (needsRebuild) {
                     currentToolbarLayout = settings.toolbarLayout
+                    currentToolbarScale = settings.toolbarScale
+                    currentShowLabels = settings.toolbarShowLabels
+                    currentToolbarOrder = settings.toolbarOrder
                     showExpandedToolbar(settings.toolbarLayout)
                 }
                 if (settings.showFloatingDiagnostics && RuntimeState.overlayMenuVisible.value) {
@@ -273,87 +296,117 @@ class FloatingToolbarService : Service() {
 
     private fun showExpandedToolbar(layoutMode: ToolbarLayout) {
         removeCollapsedHandle()
-        val prevX = toolbarParams?.x
-        val prevY = toolbarParams?.y
+        val settings = RuntimeState.settings.value
+        val scale = settings.toolbarScale.coerceIn(0.60f, 1.45f)
+        val showLabels = settings.toolbarShowLabels && scale >= 0.74f
+        val order = settings.toolbarOrder.ifEmpty { com.aiautoclicker.core.AppSettings.DEFAULT_TOOLBAR_ORDER }
+
+        val prevX = toolbarParams?.x ?: settings.toolbarX.takeIf { it >= 0 }
+        val prevY = toolbarParams?.y ?: settings.toolbarY.takeIf { it >= 0 }
         removeToolbarView()
 
         val metrics = DisplayHelper.getMetrics(this)
+        val outerPad = DisplayHelper.dpToPx(this, (3f * scale).coerceAtLeast(2f))
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundResource(R.drawable.bg_toolbar)
             elevation = DisplayHelper.dpToPx(context, 8f).toFloat()
-            setPadding(
-                DisplayHelper.dpToPx(context, 4f),
-                DisplayHelper.dpToPx(context, 4f),
-                DisplayHelper.dpToPx(context, 4f),
-                DisplayHelper.dpToPx(context, 4f)
-            )
+            setPadding(outerPad, outerPad, outerPad, outerPad)
         }
 
-        // Dedicated draggable grip strip at top
+        // Top header: draggable grip + quick layout cycle button
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(
+                DisplayHelper.dpToPx(context, 2f),
+                DisplayHelper.dpToPx(context, 1f),
+                DisplayHelper.dpToPx(context, 2f),
+                DisplayHelper.dpToPx(context, 3f)
+            )
+        }
         val dragStrip = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(0, DisplayHelper.dpToPx(context, 3f), 0, DisplayHelper.dpToPx(context, 4f))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             contentDescription = "Drag toolbar"
         }
         val dragIcon = ImageView(this).apply {
             setImageResource(R.drawable.ic_drag)
             imageTintList = ColorStateList.valueOf(Color.parseColor("#64748B"))
-            val s = DisplayHelper.dpToPx(context, 16f)
+            val s = DisplayHelper.dpToPx(context, (15f * scale).coerceIn(11f, 20f))
             layoutParams = LinearLayout.LayoutParams(s, s)
         }
         dragStrip.addView(dragIcon)
-        container.addView(dragStrip)
+        header.addView(dragStrip)
 
+        val btnCycleLayout = TextView(this).apply {
+            text = when (layoutMode) {
+                ToolbarLayout.VERTICAL -> "1C"
+                ToolbarLayout.TWO_COLUMN -> "2C"
+                ToolbarLayout.THREE_COLUMN -> "3C"
+                ToolbarLayout.HORIZONTAL -> "RW"
+            }
+            setTextColor(Color.parseColor("#2DD4BF"))
+            textSize = (8.5f * scale).coerceIn(7f, 11f)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            val pH = DisplayHelper.dpToPx(context, 4f)
+            val pV = DisplayHelper.dpToPx(context, 1f)
+            setPadding(pH, pV, pH, pV)
+            contentDescription = "Switch toolbar layout"
+            setOnClickListener {
+                cycleToolbarLayout()
+            }
+        }
+        header.addView(btnCycleLayout)
+        container.addView(header)
+
+        // Button grid respecting user's custom order & layout
+        val colCount = when (layoutMode) {
+            ToolbarLayout.VERTICAL -> 1
+            ToolbarLayout.TWO_COLUMN -> 2
+            ToolbarLayout.THREE_COLUMN -> 3
+            ToolbarLayout.HORIZONTAL -> order.size.coerceAtLeast(1)
+        }
         val grid = GridLayout(this).apply {
-            columnCount = if (layoutMode == ToolbarLayout.TWO_COLUMN) 2 else 1
+            columnCount = colCount
         }
+        gridView = grid
+        buttonViews.clear()
 
-        val btnPlay = createToolbarItem(R.drawable.ic_play, getString(R.string.tb_play), "#14B8A6") {
-            handlePlayPauseClicked()
+        for (key in order) {
+            val view = buildToolbarButton(key, scale, showLabels) ?: continue
+            buttonViews[key] = view
+            grid.addView(view)
         }
-        playPauseIcon = btnPlay.findViewWithTag("icon")
-        playPauseLabel = btnPlay.findViewWithTag("label")
-        grid.addView(btnPlay)
-
-        grid.addView(createToolbarItem(R.drawable.ic_stop, getString(R.string.tb_stop), "#F59E0B") {
-            AiAutoClickerApp.instance.automationEngine.stop(releaseCapture = true)
-            Toast.makeText(this, "Automation stopped", Toast.LENGTH_SHORT).show()
-        })
-
-        grid.addView(createToolbarItem(R.drawable.ic_area, getString(R.string.tb_area), "#2DD4BF") {
-            SelectionOverlayService.startNewArea(this)
-        })
-
-        grid.addView(createToolbarItem(R.drawable.ic_point, getString(R.string.tb_point), "#38BDF8") {
-            addTapMarkerOnScreen()
-        })
-
-        grid.addView(createToolbarItem(R.drawable.ic_macro, getString(R.string.tb_macro), "#A78BFA") {
-            openActivityFromOverlay(MacroEditorActivity::class.java)
-        })
-
-        val btnSkip = createToolbarItem(R.drawable.ic_skip, getString(R.string.tb_skip), "#94A3B8") {
-            handleQuickToggleAutoSkip()
-        }
-        skipIcon = btnSkip.findViewWithTag("icon")
-        skipLabel = btnSkip.findViewWithTag("label")
-        grid.addView(btnSkip)
-
-        grid.addView(createToolbarItem(R.drawable.ic_settings, getString(R.string.tb_settings), "#94A3B8") {
-            openActivityFromOverlay(SettingsActivity::class.java)
-        })
-
-        grid.addView(createToolbarItem(R.drawable.ic_hide, getString(R.string.tb_hide), "#94A3B8") {
-            collapseToHandle()
-        })
-
-        grid.addView(createToolbarItem(R.drawable.ic_exit, getString(R.string.tb_exit), "#EF4444") {
-            performFullExit()
-        })
-
         container.addView(grid)
+
+        // Bottom strip: subtle hint + corner resize handle
+        val footer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL or Gravity.END
+            setPadding(
+                DisplayHelper.dpToPx(context, 2f),
+                DisplayHelper.dpToPx(context, 1f),
+                0,
+                0
+            )
+        }
+        val resizeHandle = TextView(this).apply {
+            text = "◢"
+            setTextColor(Color.parseColor("#64748B"))
+            textSize = (11f * scale).coerceIn(9f, 14f)
+            setPadding(
+                DisplayHelper.dpToPx(context, 6f),
+                DisplayHelper.dpToPx(context, 1f),
+                DisplayHelper.dpToPx(context, 2f),
+                0
+            )
+            contentDescription = "Drag to resize toolbar"
+        }
+        footer.addView(resizeHandle)
+        container.addView(footer)
 
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -364,39 +417,152 @@ class FloatingToolbarService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = prevX ?: DisplayHelper.dpToPx(this@FloatingToolbarService, 10f)
-            y = prevY ?: (metrics.usableBounds.top + DisplayHelper.dpToPx(this@FloatingToolbarService, 90f))
+            x = prevX ?: DisplayHelper.dpToPx(this@FloatingToolbarService, 8f)
+            y = prevY ?: (metrics.usableBounds.top + DisplayHelper.dpToPx(this@FloatingToolbarService, 80f))
         }
 
         attachDragListener(dragStrip, container, params) {
             updateToolbarExclusionRect()
+            persistToolbarPosition(params.x, params.y)
         }
+        attachResizeListener(resizeHandle, scale)
 
         windowManager.addView(container, params)
         toolbarView = container
         toolbarParams = params
         currentToolbarLayout = layoutMode
+        currentToolbarScale = scale
+        currentShowLabels = settings.toolbarShowLabels
+        currentToolbarOrder = order
         isCollapsed = false
 
         updatePlayPauseUi(RuntimeState.automationState.value)
-        updateSkipUi(RuntimeState.settings.value.autoSkipEnabled)
+        updateSkipUi(settings.autoSkipEnabled, RuntimeState.adDetectedActive.value)
         container.post {
             clampToolbarInsideScreen()
             updateToolbarExclusionRect()
         }
     }
 
+    private fun cycleToolbarLayout() {
+        val next = when (RuntimeState.settings.value.toolbarLayout) {
+            ToolbarLayout.VERTICAL -> ToolbarLayout.TWO_COLUMN
+            ToolbarLayout.TWO_COLUMN -> ToolbarLayout.THREE_COLUMN
+            ToolbarLayout.THREE_COLUMN -> ToolbarLayout.HORIZONTAL
+            ToolbarLayout.HORIZONTAL -> ToolbarLayout.VERTICAL
+        }
+        val repo = AiAutoClickerApp.instance.repository
+        val updated = repo.updateSettings { it.copy(toolbarLayout = next) }
+        RuntimeState.setSettings(updated)
+    }
+
+    private fun persistToolbarPosition(x: Int, y: Int) {
+        val repo = AiAutoClickerApp.instance.repository
+        val updated = repo.updateSettings { it.copy(toolbarX = x, toolbarY = y) }
+        RuntimeState.setSettings(updated)
+    }
+
+    private fun attachResizeListener(handle: View, startScale: Float) {
+        var downRawX = 0f
+        var downRawY = 0f
+        var liveScale = startScale
+        var pendingRebuild = false
+
+        handle.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downRawX = event.rawX
+                    downRawY = event.rawY
+                    liveScale = currentToolbarScale
+                    pendingRebuild = false
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val deltaPx = ((event.rawX - downRawX) + (event.rawY - downRawY)) / 2f
+                    val deltaScale = deltaPx / DisplayHelper.dpToPx(this, 160f).coerceAtLeast(1)
+                    val target = (startScale + deltaScale).coerceIn(0.60f, 1.45f)
+                    if (abs(target - liveScale) >= 0.04f) {
+                        liveScale = target
+                        pendingRebuild = true
+                        toolbarView?.let { v ->
+                            val rel = liveScale / currentToolbarScale.coerceAtLeast(0.5f)
+                            v.pivotX = 0f
+                            v.pivotY = 0f
+                            v.scaleX = rel
+                            v.scaleY = rel
+                        }
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (pendingRebuild) {
+                        val repo = AiAutoClickerApp.instance.repository
+                        val updated = repo.updateSettings { it.copy(toolbarScale = liveScale) }
+                        RuntimeState.setSettings(updated)
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    private fun buildToolbarButton(key: String, scale: Float, showLabels: Boolean): View? {
+        return when (key) {
+            "play" -> createToolbarItem(key, R.drawable.ic_play, getString(R.string.tb_play), "#14B8A6", scale, showLabels) {
+                handlePlayPauseClicked()
+            }.also {
+                playPauseIcon = it.findViewWithTag("icon")
+                playPauseLabel = it.findViewWithTag("label")
+            }
+            "stop" -> createToolbarItem(key, R.drawable.ic_stop, getString(R.string.tb_stop), "#F59E0B", scale, showLabels) {
+                AiAutoClickerApp.instance.automationEngine.stop(releaseCapture = true)
+                Toast.makeText(this, "Automation stopped", Toast.LENGTH_SHORT).show()
+            }
+            "area" -> createToolbarItem(key, R.drawable.ic_area, getString(R.string.tb_area), "#2DD4BF", scale, showLabels) {
+                SelectionOverlayService.startNewArea(this)
+            }
+            "point" -> createToolbarItem(key, R.drawable.ic_point, getString(R.string.tb_point), "#38BDF8", scale, showLabels) {
+                addTapMarkerOnScreen()
+            }
+            "macro" -> createToolbarItem(key, R.drawable.ic_macro, getString(R.string.tb_macro), "#A78BFA", scale, showLabels) {
+                openActivityFromOverlay(MacroEditorActivity::class.java)
+            }
+            "skip" -> createToolbarItem(key, R.drawable.ic_skip, getString(R.string.tb_skip), "#94A3B8", scale, showLabels) {
+                handleQuickToggleAutoSkip()
+            }.also {
+                skipIcon = it.findViewWithTag("icon")
+                skipLabel = it.findViewWithTag("label")
+            }
+            "settings" -> createToolbarItem(key, R.drawable.ic_settings, getString(R.string.tb_settings), "#94A3B8", scale, showLabels) {
+                openActivityFromOverlay(SettingsActivity::class.java)
+            }
+            "hide" -> createToolbarItem(key, R.drawable.ic_hide, getString(R.string.tb_hide), "#94A3B8", scale, showLabels) {
+                collapseToHandle()
+            }
+            "exit" -> createToolbarItem(key, R.drawable.ic_exit, getString(R.string.tb_exit), "#EF4444", scale, showLabels) {
+                performFullExit()
+            }
+            else -> null
+        }
+    }
+
     private fun createToolbarItem(
+        key: String,
         iconRes: Int,
         labelText: String,
         tintHex: String,
+        scale: Float,
+        showLabels: Boolean,
         onClick: () -> Unit
     ): View {
-        val pad = DisplayHelper.dpToPx(this, 4f)
-        val itemW = DisplayHelper.dpToPx(this, 46f)
-        val iconSize = DisplayHelper.dpToPx(this, 18f)
+        val pad = DisplayHelper.dpToPx(this, (3.5f * scale).coerceIn(2f, 6f))
+        val itemW = DisplayHelper.dpToPx(this, (if (showLabels) 46f else 36f) * scale)
+        val iconSize = DisplayHelper.dpToPx(this, (18f * scale).coerceIn(12f, 26f))
+        val margin = DisplayHelper.dpToPx(this, (1.5f * scale).coerceIn(1f, 3f))
 
         val item = LinearLayout(this).apply {
+            tag = "btn_$key"
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             minimumWidth = itemW
@@ -405,7 +571,7 @@ class FloatingToolbarService : Service() {
             isFocusable = false
             contentDescription = labelText
             val lp = GridLayout.LayoutParams().apply {
-                setMargins(2, 2, 2, 2)
+                setMargins(margin, margin, margin, margin)
                 width = itemW
             }
             layoutParams = lp
@@ -425,22 +591,25 @@ class FloatingToolbarService : Service() {
             tag = "label"
             text = labelText
             setTextColor(Color.parseColor("#CBD5E1"))
-            textSize = 9f
+            textSize = (8.8f * scale).coerceIn(7f, 11.5f)
             maxLines = 1
             gravity = Gravity.CENTER
+            visibility = if (showLabels) View.VISIBLE else View.GONE
         }
 
         item.addView(icon)
         item.addView(label)
 
-        // Ensure dragging starting on any button moves the toolbar instead of triggering a click!
+        // Tap = click; quick drag = move toolbar; long-press + drag = rearrange button slot!
         var downRawX = 0f
         var downRawY = 0f
         var startParamX = 0
         var startParamY = 0
-        var dragging = false
+        var draggingToolbar = false
+        var reordering = false
+        var longPressJob: kotlinx.coroutines.Job? = null
 
-        item.setOnTouchListener { _, event ->
+        item.setOnTouchListener { v, event ->
             val p = toolbarParams ?: return@setOnTouchListener false
             val root = toolbarView ?: return@setOnTouchListener false
             when (event.actionMasked) {
@@ -449,42 +618,77 @@ class FloatingToolbarService : Service() {
                     downRawY = event.rawY
                     startParamX = p.x
                     startParamY = p.y
-                    dragging = false
+                    draggingToolbar = false
+                    reordering = false
+                    longPressJob?.cancel()
+                    longPressJob = serviceScope.launch {
+                        kotlinx.coroutines.delay(350L)
+                        if (!draggingToolbar) {
+                            reordering = true
+                            v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                            v.alpha = 0.65f
+                            v.setBackgroundResource(R.drawable.bg_pill_teal)
+                        }
+                    }
                     true
                 }
 
                 MotionEvent.ACTION_MOVE -> {
                     val dx = event.rawX - downRawX
                     val dy = event.rawY - downRawY
-                    if (!dragging && (abs(dx) > touchSlop || abs(dy) > touchSlop)) {
-                        dragging = true
+                    if (reordering) {
+                        val hoverKey = findButtonKeyAtRaw(event.rawX, event.rawY)
+                        if (hoverKey != null && hoverKey != key) {
+                            swapButtonOrder(key, hoverKey)
+                        }
+                        true
+                    } else {
+                        if (!draggingToolbar && (abs(dx) > touchSlop || abs(dy) > touchSlop)) {
+                            longPressJob?.cancel()
+                            draggingToolbar = true
+                        }
+                        if (draggingToolbar) {
+                            val metrics = DisplayHelper.getMetrics(this)
+                            p.x = (startParamX + dx.roundToInt()).coerceIn(
+                                metrics.usableBounds.left,
+                                (metrics.usableBounds.right - root.width).coerceAtLeast(metrics.usableBounds.left)
+                            )
+                            p.y = (startParamY + dy.roundToInt()).coerceIn(
+                                metrics.usableBounds.top,
+                                (metrics.usableBounds.bottom - root.height).coerceAtLeast(metrics.usableBounds.top)
+                            )
+                            runCatching { windowManager.updateViewLayout(root, p) }
+                            updateToolbarExclusionRect()
+                        }
+                        true
                     }
-                    if (dragging) {
-                        val metrics = DisplayHelper.getMetrics(this)
-                        p.x = (startParamX + dx.roundToInt()).coerceIn(
-                            metrics.usableBounds.left,
-                            (metrics.usableBounds.right - root.width).coerceAtLeast(metrics.usableBounds.left)
-                        )
-                        p.y = (startParamY + dy.roundToInt()).coerceIn(
-                            metrics.usableBounds.top,
-                            (metrics.usableBounds.bottom - root.height).coerceAtLeast(metrics.usableBounds.top)
-                        )
-                        runCatching { windowManager.updateViewLayout(root, p) }
-                        updateToolbarExclusionRect()
-                    }
-                    true
                 }
 
                 MotionEvent.ACTION_UP -> {
-                    if (!dragging) {
+                    longPressJob?.cancel()
+                    if (reordering) {
+                        v.alpha = 1f
+                        v.setBackgroundResource(R.drawable.bg_card)
+                        val repo = AiAutoClickerApp.instance.repository
+                        val updated = repo.updateSettings { it.copy(toolbarOrder = currentToolbarOrder) }
+                        RuntimeState.setSettings(updated)
+                        Toast.makeText(this, "Button order saved", Toast.LENGTH_SHORT).show()
+                    } else if (draggingToolbar) {
+                        persistToolbarPosition(p.x, p.y)
+                    } else {
                         onClick()
                     }
-                    dragging = false
+                    draggingToolbar = false
+                    reordering = false
                     true
                 }
 
                 MotionEvent.ACTION_CANCEL -> {
-                    dragging = false
+                    longPressJob?.cancel()
+                    v.alpha = 1f
+                    v.setBackgroundResource(R.drawable.bg_card)
+                    draggingToolbar = false
+                    reordering = false
                     true
                 }
 
@@ -494,16 +698,51 @@ class FloatingToolbarService : Service() {
         return item
     }
 
+    private fun findButtonKeyAtRaw(rawX: Float, rawY: Float): String? {
+        val loc = IntArray(2)
+        for ((key, view) in buttonViews) {
+            view.getLocationOnScreen(loc)
+            if (rawX >= loc[0] && rawX <= loc[0] + view.width &&
+                rawY >= loc[1] && rawY <= loc[1] + view.height
+            ) {
+                return key
+            }
+        }
+        return null
+    }
+
+    private fun swapButtonOrder(aKey: String, bKey: String) {
+        val list = currentToolbarOrder.toMutableList()
+        val ia = list.indexOf(aKey)
+        val ib = list.indexOf(bKey)
+        if (ia < 0 || ib < 0 || ia == ib) return
+        list[ia] = bKey
+        list[ib] = aKey
+        currentToolbarOrder = list
+
+        val grid = gridView ?: return
+        grid.removeAllViews()
+        val orderedMap = linkedMapOf<String, View>()
+        for (k in list) {
+            val view = buttonViews[k] ?: continue
+            orderedMap[k] = view
+            grid.addView(view)
+        }
+        buttonViews.clear()
+        buttonViews.putAll(orderedMap)
+    }
+
     private fun attachDragListener(
         dragTarget: View,
         overlayRoot: View,
         params: WindowManager.LayoutParams,
-        onMoved: () -> Unit
+        onDragFinished: () -> Unit
     ) {
         var downRawX = 0f
         var downRawY = 0f
         var startX = 0
         var startY = 0
+        var moved = false
         dragTarget.setOnTouchListener { _, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
@@ -511,6 +750,7 @@ class FloatingToolbarService : Service() {
                     downRawY = event.rawY
                     startX = params.x
                     startY = params.y
+                    moved = false
                     true
                 }
 
@@ -524,12 +764,16 @@ class FloatingToolbarService : Service() {
                         metrics.usableBounds.top,
                         (metrics.usableBounds.bottom - overlayRoot.height).coerceAtLeast(metrics.usableBounds.top)
                     )
+                    moved = true
                     runCatching { windowManager.updateViewLayout(overlayRoot, params) }
-                    onMoved()
+                    updateToolbarExclusionRect()
                     true
                 }
 
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> true
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (moved) onDragFinished()
+                    true
+                }
                 else -> false
             }
         }
@@ -702,12 +946,16 @@ class FloatingToolbarService : Service() {
         }
     }
 
-    private fun updateSkipUi(enabled: Boolean) {
+    private fun updateSkipUi(enabled: Boolean, adActive: Boolean = false) {
         val icon = skipIcon ?: return
         val label = skipLabel ?: return
-        val color = if (enabled) "#10B981" else "#94A3B8"
+        val color = when {
+            enabled && adActive -> "#F59E0B"
+            enabled -> "#10B981"
+            else -> "#94A3B8"
+        }
         icon.imageTintList = ColorStateList.valueOf(Color.parseColor(color))
-        label.setTextColor(Color.parseColor(if (enabled) "#10B981" else "#CBD5E1"))
+        label.setTextColor(Color.parseColor(if (enabled) color else "#CBD5E1"))
     }
 
     private fun updateToolbarExclusionRect() {
@@ -914,6 +1162,8 @@ class FloatingToolbarService : Service() {
         toolbarView?.let { runCatching { windowManager.removeView(it) } }
         toolbarView = null
         toolbarParams = null
+        gridView = null
+        buttonViews.clear()
         playPauseIcon = null
         playPauseLabel = null
         skipIcon = null
@@ -946,7 +1196,6 @@ class FloatingToolbarService : Service() {
 
     private fun performFullExit() {
         com.adskipper.universal.Engine.stop()
-        com.adskipper.universal.MonitorService.stop(this)
         AiAutoClickerApp.instance.automationEngine.shutdownAll()
         SelectionOverlayService.stop(this)
         removeAllOverlays()

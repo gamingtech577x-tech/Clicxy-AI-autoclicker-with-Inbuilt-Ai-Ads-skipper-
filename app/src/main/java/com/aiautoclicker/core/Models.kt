@@ -25,7 +25,9 @@ enum class AutoSkipStatus(val displayLabel: String) {
 
 enum class ToolbarLayout {
     VERTICAL,
-    TWO_COLUMN
+    TWO_COLUMN,
+    THREE_COLUMN,
+    HORIZONTAL
 }
 
 enum class RepeatMode {
@@ -161,14 +163,25 @@ data class AppSettings(
     val autoSkipCooldownMs: Long = 2500L,
     val autoSkipStabilityFrames: Int = 2,
     val autoSkipRegion: NormalizedRect? = null,
-    val autoSkipTestMode: Boolean = false,
-    val toolbarLayout: ToolbarLayout = ToolbarLayout.VERTICAL,
+    val autoSkipTestMode: Boolean = true,
+    val toolbarLayout: ToolbarLayout = ToolbarLayout.TWO_COLUMN,
     val toolbarCollapsed: Boolean = false,
+    val toolbarScale: Float = 0.82f,
+    val toolbarShowLabels: Boolean = true,
+    val toolbarOrder: List<String> = DEFAULT_TOOLBAR_ORDER,
+    val toolbarX: Int = -1,
+    val toolbarY: Int = -1,
     val activeMacroId: String? = null,
     val activeMode: AutomationMode = AutomationMode.OCR_MATCH,
     val lastTargetText: String = "",
     val tapDurationMs: Long = 45L
-)
+) {
+    companion object {
+        val DEFAULT_TOOLBAR_ORDER: List<String> = listOf(
+            "play", "stop", "area", "point", "macro", "skip", "settings", "hide", "exit"
+        )
+    }
+}
 
 data class DiagnosticSnapshot(
     val targetText: String = "",

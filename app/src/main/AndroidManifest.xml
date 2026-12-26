@@ -85,17 +85,6 @@
             android:name=".overlay.SelectionOverlayService"
             android:exported="false" />
 
-        <activity
-            android:name="com.adskipper.universal.AdSkipperActivity"
-            android:exported="false"
-            android:label="@string/uas_title"
-            android:theme="@style/Theme.AdSkipper" />
-
-        <service
-            android:name="com.adskipper.universal.MonitorService"
-            android:exported="false"
-            android:foregroundServiceType="mediaProjection" />
-
     </application>
 
 </manifest>

@@ -56,6 +56,13 @@ object RuntimeState {
     private val _overlayExclusionRects = MutableStateFlow<List<PixelRect>>(emptyList())
     val overlayExclusionRects: StateFlow<List<PixelRect>> = _overlayExclusionRects.asStateFlow()
 
+    private val _adDetectedActive = MutableStateFlow(false)
+    val adDetectedActive: StateFlow<Boolean> = _adDetectedActive.asStateFlow()
+
+    fun setAdDetectedActive(active: Boolean) {
+        _adDetectedActive.value = active
+    }
+
     /**
      * Incremented whenever automation pauses, stops, exits, loses capture, or loses
      * accessibility. Every tap checks [canExecuteTap] with the token captured before

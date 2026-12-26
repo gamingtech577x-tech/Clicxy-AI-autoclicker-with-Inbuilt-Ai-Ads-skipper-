@@ -45,7 +45,7 @@
                     android:id="@+id/tvSubtitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="AI Auto Clicker • Macros • Universal Ad Skipper"
+                    android:text="AI Auto Clicker • Macros • Smart Ad Skip"
                     android:textColor="@color/text_secondary"
                     android:textSize="11sp" />
             </LinearLayout>
@@ -349,21 +349,6 @@
                     app:icon="@drawable/ic_settings"
                     app:iconSize="16dp" />
             </LinearLayout>
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnUniversalAdSkipper"
-                style="@style/Widget.Material3.Button.TonalButton"
-                android:layout_width="match_parent"
-                android:layout_height="40dp"
-                android:layout_marginBottom="8dp"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:text="@string/universal_ad_skipper"
-                android:textColor="@color/uas_accent"
-                android:textSize="12.5sp"
-                app:icon="@drawable/uas_ic_stat"
-                app:iconSize="18dp"
-                app:iconTint="@color/uas_accent" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnAccessibilityShortcut"

@@ -46,7 +46,7 @@
             android:orientation="vertical"
             android:padding="12dp">
 
-            <!-- Status + Master Switch -->
+            <!-- Status + Master Switch + Controls -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -70,7 +70,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Enable Auto Skip (Independent)"
+                            android:text="Smart Ad Skipper"
                             android:textColor="@color/text_primary"
                             android:textSize="14sp"
                             android:textStyle="bold" />
@@ -80,7 +80,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="Status: Disabled"
+                            android:text="Status: Stopped"
                             android:textColor="@color/teal_bright"
                             android:textSize="12sp" />
                     </LinearLayout>
@@ -96,9 +96,181 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
-                    android:text="For user-authorized skip actions only. Does not bypass app protections, DRM, or payments."
+                    android:text="Shares screen capture with Auto Clicker so both run together. Automatically pauses clicking while dismissing an ad."
                     android:textColor="@color/text_secondary"
                     android:textSize="11sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:layout_marginTop="8dp">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnSkipStart"
+                        android:layout_width="0dp"
+                        android:layout_height="34dp"
+                        android:layout_weight="1"
+                        android:layout_marginEnd="3dp"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:paddingHorizontal="2dp"
+                        android:text="Start"
+                        android:textSize="11sp"
+                        app:backgroundTint="@color/teal_primary" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnSkipPause"
+                        style="@style/Widget.Material3.Button.TonalButton"
+                        android:layout_width="0dp"
+                        android:layout_height="34dp"
+                        android:layout_weight="1"
+                        android:layout_marginEnd="3dp"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:paddingHorizontal="2dp"
+                        android:text="Pause"
+                        android:textSize="11sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnSkipResume"
+                        style="@style/Widget.Material3.Button.TonalButton"
+                        android:layout_width="0dp"
+                        android:layout_height="34dp"
+                        android:layout_weight="1"
+                        android:layout_marginEnd="3dp"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:paddingHorizontal="2dp"
+                        android:text="Resume"
+                        android:textSize="11sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnSkipStop"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="0dp"
+                        android:layout_height="34dp"
+                        android:layout_weight="1"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:paddingHorizontal="2dp"
+                        android:text="Stop"
+                        android:textColor="@color/status_error"
+                        android:textSize="11sp"
+                        app:strokeColor="@color/border_subtle" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Statistics Card -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_card"
+                android:orientation="vertical"
+                android:padding="12dp"
+                android:layout_marginBottom="10dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:layout_marginBottom="6dp">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="Statistics"
+                        android:textColor="@color/text_primary"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tvSkipScans"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Scans: 0"
+                        android:textColor="@color/text_muted"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+                        <TextView
+                            android:id="@+id/tvSkipAds"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="0"
+                            android:textColor="@color/text_primary"
+                            android:textSize="18sp"
+                            android:textStyle="bold" />
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Detected"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+                        <TextView
+                            android:id="@+id/tvSkipTaps"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="0"
+                            android:textColor="@color/text_primary"
+                            android:textSize="18sp"
+                            android:textStyle="bold" />
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Taps"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+                        <TextView
+                            android:id="@+id/tvSkipDismissed"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="0"
+                            android:textColor="@color/status_ok"
+                            android:textSize="18sp"
+                            android:textStyle="bold" />
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Dismissed"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnSkipResetStats"
+                        style="@style/Widget.Material3.Button.TextButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="34dp"
+                        android:text="Reset"
+                        android:textSize="11.5sp" />
+                </LinearLayout>
             </LinearLayout>
 
             <!-- Detection Methods -->
@@ -129,7 +301,7 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="Accessibility labels &amp; clickable parents"
+                        android:text="Accessibility tree &amp; clickable parents"
                         android:textColor="@color/text_primary"
                         android:textSize="12.5sp" />
                     <com.google.android.material.materialswitch.MaterialSwitch
@@ -148,7 +320,7 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="On-device OCR (Skip / Skip Ad text)"
+                        android:text="On-device OCR (Skip / Close / app-install)"
                         android:textColor="@color/text_primary"
                         android:textSize="12.5sp" />
                     <com.google.android.material.materialswitch.MaterialSwitch
@@ -167,7 +339,7 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="Visual icons (built-in |&gt; &amp; X + templates)"
+                        android:text="Visual icons (|&gt;, X &amp; custom templates)"
                         android:textColor="@color/text_primary"
                         android:textSize="12.5sp" />
                     <com.google.android.material.materialswitch.MaterialSwitch
@@ -185,7 +357,7 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="Test Mode (highlight only, never tap)"
+                        android:text="Test Mode (log detections, never tap)"
                         android:textColor="@color/teal_bright"
                         android:textSize="12.5sp" />
                     <com.google.android.material.materialswitch.MaterialSwitch
@@ -205,51 +377,68 @@
                 android:layout_marginBottom="10dp">
 
                 <TextView
-                    android:id="@+id/tvTemplateConfLabel"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Visual match confidence: 85%"
+                    android:text="Detection Tuning"
                     android:textColor="@color/text_primary"
-                    android:textSize="12.5sp" />
-
-                <SeekBar
-                    android:id="@+id/sbTemplateConf"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:max="40"
-                    android:progress="25" />
+                    android:textSize="13sp"
+                    android:textStyle="bold"
+                    android:layout_marginBottom="6dp" />
 
                 <TextView
-                    android:id="@+id/tvStabilityLabel"
+                    android:id="@+id/tvSkipThrLabel"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Confidence needed to tap: 55%"
+                    android:textColor="@color/text_primary"
+                    android:textSize="12.5sp" />
+                <SeekBar
+                    android:id="@+id/sbSkipThr"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:max="50" />
+
+                <TextView
+                    android:id="@+id/tvSkipTimeoutLabel"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
-                    android:text="Stability frames required: 2"
+                    android:text="Give up on one ad after: 90 s"
                     android:textColor="@color/text_primary"
                     android:textSize="12.5sp" />
-
                 <SeekBar
-                    android:id="@+id/sbStability"
+                    android:id="@+id/sbSkipTimeout"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:max="4"
-                    android:progress="1" />
+                    android:max="160" />
 
                 <TextView
-                    android:id="@+id/tvCooldownLabel"
+                    android:id="@+id/tvSkipMaxTapsLabel"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
-                    android:text="Cooldown after tap: 2500 ms"
+                    android:text="Max taps per ad: 8"
                     android:textColor="@color/text_primary"
                     android:textSize="12.5sp" />
-
                 <SeekBar
-                    android:id="@+id/sbCooldown"
+                    android:id="@+id/sbSkipMaxTaps"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:max="90"
-                    android:progress="20" />
+                    android:max="19" />
+
+                <TextView
+                    android:id="@+id/tvSkipIdleLabel"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="Idle screen check every: 3 s"
+                    android:textColor="@color/text_primary"
+                    android:textSize="12.5sp" />
+                <SeekBar
+                    android:id="@+id/sbSkipIdle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:max="5" />
 
                 <TextView
                     android:id="@+id/tvSkipRegionInfo"
@@ -300,7 +489,8 @@
                 android:layout_height="wrap_content"
                 android:background="@drawable/bg_card"
                 android:orientation="vertical"
-                android:padding="12dp">
+                android:padding="12dp"
+                android:layout_marginBottom="10dp">
 
                 <TextView
                     android:layout_width="wrap_content"
@@ -314,7 +504,7 @@
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Import a screenshot or capture the current screen, then mark the exact icon-only Skip button."
+                    android:text="Optional: import a screenshot or capture the current screen to mark a custom icon-only Skip button."
                     android:textColor="@color/text_secondary"
                     android:textSize="11.5sp"
                     android:layout_marginBottom="8dp" />
@@ -363,6 +553,56 @@
                     android:text="No reference icons saved yet."
                     android:textColor="@color/text_muted"
                     android:textSize="12sp" />
+            </LinearLayout>
+
+            <!-- Debug Log Card -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_card"
+                android:orientation="vertical"
+                android:padding="12dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Detection Debug Log"
+                    android:textColor="@color/text_primary"
+                    android:textSize="13sp"
+                    android:textStyle="bold"
+                    android:layout_marginBottom="6dp" />
+
+                <TextView
+                    android:id="@+id/tvSkipLog"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="monospace"
+                    android:text="(empty)"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="10sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:layout_marginTop="4dp">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnSkipCopyLog"
+                        style="@style/Widget.Material3.Button.TextButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="34dp"
+                        android:text="Copy log"
+                        android:textSize="12sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnSkipClearLog"
+                        style="@style/Widget.Material3.Button.TextButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="34dp"
+                        android:text="Clear log"
+                        android:textSize="12sp" />
+                </LinearLayout>
             </LinearLayout>
 
         </LinearLayout>

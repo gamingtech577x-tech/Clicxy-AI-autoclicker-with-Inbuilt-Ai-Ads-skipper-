@@ -45,10 +45,10 @@ object Coords {
         return null
     }
 
-    fun describe(realX: Int, realY: Int, cap: ScreenCapturer?): String {
-        if (cap == null || cap.realW <= 0 || cap.realH <= 0) return "real=($realX,$realY)"
-        val cx = (realX.toLong() * cap.capW / cap.realW).toInt()
-        val cy = (realY.toLong() * cap.capH / cap.realH).toInt()
-        return "real=($realX,$realY) of ${cap.realW}x${cap.realH} -> capture=($cx,$cy) of ${cap.capW}x${cap.capH}"
+    fun describe(realX: Int, realY: Int, realW: Int, realH: Int, capW: Int, capH: Int): String {
+        if (realW <= 0 || realH <= 0 || capW <= 0 || capH <= 0) return "real=($realX,$realY)"
+        val cx = (realX.toLong() * capW / realW).toInt()
+        val cy = (realY.toLong() * capH / realH).toInt()
+        return "real=($realX,$realY) of ${realW}x${realH} -> capture=($cx,$cy) of ${capW}x${capH}"
     }
 }

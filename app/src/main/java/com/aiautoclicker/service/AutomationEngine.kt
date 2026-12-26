@@ -142,23 +142,7 @@ class AutomationEngine(
             stopAutoSkip()
             return
         }
-        if (autoSkipJob?.isActive == true) return
-
-        val gen = RuntimeState.bumpAutoSkipGeneration()
-        autoSkipJob = scope.launch {
-            try {
-                runAutoSkipLoop(gen)
-            } catch (_: CancellationException) {
-                // Clean cancellation
-            } catch (t: Throwable) {
-                RuntimeState.updateDiagnostics {
-                    it.copy(
-                        autoSkipStatus = AutoSkipStatus.ERROR,
-                        autoSkipDetail = t.message ?: "Auto Skip error"
-                    )
-                }
-            }
-        }
+        com.adskipper.universal.Engine.start()
     }
 
     @Synchronized
@@ -169,15 +153,7 @@ class AutomationEngine(
         stabilityGuard.reset()
         invalidateTemplateCache()
         lastAutoSkipTapAtMs = 0L
-        RuntimeState.updateDiagnostics {
-            it.copy(
-                autoSkipStatus = AutoSkipStatus.DISABLED,
-                autoSkipDetail = "Disabled",
-                autoSkipConfidence = 0f,
-                autoSkipRect = null,
-                autoSkipSource = ""
-            )
-        }
+        com.adskipper.universal.Engine.stop()
         if (RuntimeState.automationState.value != AutomationState.RUNNING) {
             RuntimeState.clearHighlights()
         }
@@ -196,6 +172,7 @@ class AutomationEngine(
         synchronized(templateCache) {
             templateCache.clear()
         }
+        com.adskipper.universal.Engine.invalidateTemplateCache()
     }
 
     private suspend fun runOcrLoop(generation: Long) {
@@ -205,6 +182,16 @@ class AutomationEngine(
 
         while (RuntimeState.canExecuteTap(generation) && scope.isActive) {
             val settings = RuntimeState.settings.value
+            if (settings.autoSkipEnabled && RuntimeState.adDetectedActive.value) {
+                RuntimeState.updateDiagnostics {
+                    it.copy(
+                        lastAction = "Yielded for ad",
+                        statusMessage = "Waiting for Auto Skip to dismiss ad..."
+                    )
+                }
+                delay(350L)
+                continue
+            }
             val enabledAreas = RuntimeState.targetAreas.value.filter { it.enabled }
             if (enabledAreas.isEmpty()) {
                 RuntimeState.updateDiagnostics {
@@ -444,6 +431,16 @@ class AutomationEngine(
 
             override suspend fun executeFixedTap(action: MacroAction): Boolean {
                 if (!RuntimeState.canExecuteTap(generation)) return false
+                while (RuntimeState.settings.value.autoSkipEnabled && RuntimeState.adDetectedActive.value) {
+                    if (!RuntimeState.canExecuteTap(generation)) return false
+                    RuntimeState.updateDiagnostics {
+                        it.copy(
+                            lastAction = "Yielded for ad",
+                            statusMessage = "Waiting for Auto Skip to dismiss ad..."
+                        )
+                    }
+                    delay(300L)
+                }
                 val metrics = DisplayHelper.getMetrics(context)
                 val x = (action.normX.coerceIn(0f, 1f) * metrics.width).roundToInt()
                 val y = (action.normY.coerceIn(0f, 1f) * metrics.height).roundToInt()
@@ -468,6 +465,16 @@ class AutomationEngine(
 
             override suspend fun executeOcrMatch(action: MacroAction): Boolean {
                 if (!RuntimeState.canExecuteTap(generation)) return false
+                while (RuntimeState.settings.value.autoSkipEnabled && RuntimeState.adDetectedActive.value) {
+                    if (!RuntimeState.canExecuteTap(generation)) return false
+                    RuntimeState.updateDiagnostics {
+                        it.copy(
+                            lastAction = "Yielded for ad",
+                            statusMessage = "Waiting for Auto Skip to dismiss ad..."
+                        )
+                    }
+                    delay(300L)
+                }
                 val s = RuntimeState.settings.value
                 val captureSvc = ScreenCaptureService.instance ?: return false
                 if (!RuntimeState.screenCaptureActive.value) {

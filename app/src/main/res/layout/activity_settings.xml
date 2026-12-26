@@ -134,7 +134,7 @@
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- Floating Toolbar Layout -->
+            <!-- Floating Toolbar Customization -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -146,10 +146,18 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Floating Toolbar Layout"
+                    android:text="Floating Toolbar Layout &amp; Size"
                     android:textColor="@color/text_primary"
                     android:textSize="13sp"
                     android:textStyle="bold"
+                    android:layout_marginBottom="4dp" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Tip: on the toolbar, tap 1C/2C/3C/RW to switch layout, drag ◢ to resize, and long-press any button to drag-reorder it."
+                    android:textColor="@color/text_muted"
+                    android:textSize="11sp"
                     android:layout_marginBottom="6dp" />
 
                 <RadioGroup
@@ -163,25 +171,108 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="Vertical (1 col)"
+                        android:text="1 col"
                         android:textColor="@color/text_primary"
-                        android:textSize="12.5sp" />
+                        android:textSize="12sp" />
 
                     <RadioButton
                         android:id="@+id/rbTwoColumn"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="Compact (2 col)"
+                        android:text="2 col"
                         android:textColor="@color/text_primary"
-                        android:textSize="12.5sp" />
+                        android:textSize="12sp" />
+
+                    <RadioButton
+                        android:id="@+id/rbThreeColumn"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="3 col"
+                        android:textColor="@color/text_primary"
+                        android:textSize="12sp" />
+
+                    <RadioButton
+                        android:id="@+id/rbHorizontal"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="Row"
+                        android:textColor="@color/text_primary"
+                        android:textSize="12sp" />
                 </RadioGroup>
+
+                <TextView
+                    android:id="@+id/tvToolbarScale"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="Toolbar size: 82%"
+                    android:textColor="@color/text_primary"
+                    android:textSize="12.5sp" />
+
+                <SeekBar
+                    android:id="@+id/sbToolbarScale"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:max="85"
+                    android:progress="22" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:layout_marginTop="4dp">
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="Show button labels (off = ultra-compact icons)"
+                        android:textColor="@color/text_primary"
+                        android:textSize="12sp" />
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/swShowLabels"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:layout_marginTop="8dp">
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="Rearrange Toolbar Buttons"
+                        android:textColor="@color/text_primary"
+                        android:textSize="12.5sp"
+                        android:textStyle="bold" />
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnResetToolbarOrder"
+                        style="@style/Widget.Material3.Button.TextButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="30dp"
+                        android:text="Reset order"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/containerToolbarOrder"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:layout_marginTop="4dp" />
 
                 <TextView
                     android:id="@+id/tvTapDuration"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
+                    android:layout_marginTop="10dp"
                     android:text="Tap duration: 45 ms"
                     android:textColor="@color/text_primary"
                     android:textSize="12.5sp" />
