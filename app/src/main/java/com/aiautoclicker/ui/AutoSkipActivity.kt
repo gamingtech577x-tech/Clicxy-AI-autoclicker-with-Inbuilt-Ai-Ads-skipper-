@@ -131,7 +131,7 @@ class AutoSkipActivity : AppCompatActivity() {
         binding.btnSkipClearLog.setOnClickListener { DebugLog.clear() }
         binding.btnSkipCopyLog.setOnClickListener {
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            cm.setPrimaryClip(ClipData.newPlainText("Cliski Ad Skipper log", DebugLog.dump(150)))
+            cm.setPrimaryClip(ClipData.newPlainText("Clicxy Ad Skipper log", DebugLog.dump(150)))
             Toast.makeText(this, "Log copied", Toast.LENGTH_SHORT).show()
         }
 

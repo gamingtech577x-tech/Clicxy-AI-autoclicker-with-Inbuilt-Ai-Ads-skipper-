@@ -1,9 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/bg_app_gradient"
+    android:background="@drawable/bg_app_gradient">
+
+<ScrollView
+    android:id="@+id/mainScroll"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
     android:fillViewport="true">
 
     <LinearLayout
@@ -14,14 +19,17 @@
         android:orientation="vertical"
         android:padding="16dp">
 
-        <!-- Sleek Glowing Header -->
+        <!-- Sleek Glowing Frosted Header -->
         <LinearLayout
             android:id="@+id/cardHeader"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:background="@drawable/bg_card"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:layout_marginBottom="14dp">
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="10dp"
+            android:layout_marginBottom="12dp">
 
             <ImageView
                 android:layout_width="40dp"
@@ -33,7 +41,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:layout_marginStart="12dp"
+                android:layout_marginStart="10dp"
                 android:orientation="vertical">
 
                 <TextView
@@ -42,9 +50,9 @@
                     android:layout_height="wrap_content"
                     android:text="@string/app_name"
                     android:textColor="@color/gold_bright"
-                    android:textSize="22sp"
+                    android:textSize="21sp"
                     android:textStyle="bold"
-                    android:letterSpacing="0.04"
+                    android:letterSpacing="0.05"
                     android:shadowColor="@color/accent_glow_strong"
                     android:shadowDx="0"
                     android:shadowDy="0"
@@ -56,19 +64,34 @@
                     android:layout_height="wrap_content"
                     android:text="AI Clicker • Macros • Smart Ad Skip"
                     android:textColor="@color/text_secondary"
-                    android:textSize="11sp" />
+                    android:textSize="10.5sp" />
             </LinearLayout>
+
+            <TextView
+                android:id="@+id/btnOpenTutorial"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:layout_marginEnd="8dp"
+                android:background="@drawable/bg_btn_icon_glass"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:text="?"
+                android:textColor="@color/gold_bright"
+                android:textSize="15sp"
+                android:textStyle="bold"
+                android:contentDescription="Open tutorial" />
 
             <TextView
                 android:id="@+id/tvStatePill"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:background="@drawable/bg_pill_teal"
-                android:paddingHorizontal="12dp"
+                android:paddingHorizontal="11dp"
                 android:paddingVertical="5dp"
                 android:text="STOPPED"
                 android:textColor="@color/gold_bright"
-                android:textSize="10.5sp"
+                android:textSize="10sp"
                 android:textStyle="bold"
                 android:letterSpacing="0.06"
                 android:shadowColor="@color/accent_glow_pill"
@@ -230,75 +253,82 @@
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnEnableMenu"
                     android:layout_width="0dp"
-                    android:layout_height="44dp"
+                    android:layout_height="46dp"
                     android:layout_weight="1.35"
                     android:layout_marginEnd="5dp"
+                    android:background="@drawable/bg_btn_primary_glass"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
                     android:text="@string/enable_menu"
                     android:textColor="@color/text_on_teal"
                     android:textSize="12.5sp"
                     android:textStyle="bold"
-                    app:cornerRadius="12dp"
-                    app:backgroundTint="@color/teal_primary"
+                    app:backgroundTint="@null"
+                    app:cornerRadius="14dp"
                     app:icon="@drawable/ic_play"
                     app:iconTint="@color/text_on_teal"
                     app:iconSize="16dp" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnDisableMenu"
-                    style="@style/Widget.Material3.Button.OutlinedButton"
                     android:layout_width="0dp"
-                    android:layout_height="44dp"
+                    android:layout_height="46dp"
                     android:layout_weight="1"
                     android:layout_marginStart="5dp"
+                    android:background="@drawable/bg_btn_secondary_glass"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
                     android:text="@string/disable_menu"
                     android:textColor="@color/text_primary"
                     android:textSize="12sp"
-                    app:cornerRadius="12dp"
+                    app:backgroundTint="@null"
+                    app:cornerRadius="14dp"
                     app:icon="@drawable/ic_hide"
                     app:iconSize="16dp"
-                    app:iconTint="@color/text_secondary"
-                    app:strokeColor="@color/border_subtle" />
+                    app:iconTint="@color/gold_bright" />
             </LinearLayout>
 
-            <!-- Compact 2x2 Quick Navigation Grid -->
+            <!-- Compact 2x2 Adaptive Frosted Glass Navigation Grid -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal"
-                android:layout_marginBottom="6dp">
+                android:layout_marginBottom="7dp">
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnSelectArea"
-                    style="@style/Widget.Material3.Button.TonalButton"
                     android:layout_width="0dp"
-                    android:layout_height="38dp"
+                    android:layout_height="40dp"
                     android:layout_weight="1"
                     android:layout_marginEnd="4dp"
+                    android:background="@drawable/bg_btn_secondary_glass"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
                     android:text="@string/select_area"
+                    android:textColor="@color/text_primary"
                     android:textSize="11.5sp"
-                    app:cornerRadius="10dp"
+                    app:backgroundTint="@null"
+                    app:cornerRadius="14dp"
                     app:icon="@drawable/ic_area"
+                    app:iconTint="@color/gold_bright"
                     app:iconSize="15dp" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnMacroSettings"
-                    style="@style/Widget.Material3.Button.TonalButton"
                     android:layout_width="0dp"
-                    android:layout_height="38dp"
+                    android:layout_height="40dp"
                     android:layout_weight="1"
                     android:layout_marginStart="4dp"
+                    android:background="@drawable/bg_btn_secondary_glass"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
                     android:text="@string/macro_settings"
+                    android:textColor="@color/text_primary"
                     android:textSize="11.5sp"
-                    app:cornerRadius="10dp"
+                    app:backgroundTint="@null"
+                    app:cornerRadius="14dp"
                     app:icon="@drawable/ic_macro"
+                    app:iconTint="@color/gold_bright"
                     app:iconSize="15dp" />
             </LinearLayout>
 
@@ -309,32 +339,38 @@
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnAutoSkip"
-                    style="@style/Widget.Material3.Button.TonalButton"
                     android:layout_width="0dp"
-                    android:layout_height="38dp"
+                    android:layout_height="40dp"
                     android:layout_weight="1"
                     android:layout_marginEnd="4dp"
+                    android:background="@drawable/bg_btn_secondary_glass"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
                     android:text="@string/auto_skip_title"
+                    android:textColor="@color/text_primary"
                     android:textSize="11.5sp"
-                    app:cornerRadius="10dp"
+                    app:backgroundTint="@null"
+                    app:cornerRadius="14dp"
                     app:icon="@drawable/ic_skip"
+                    app:iconTint="@color/gold_bright"
                     app:iconSize="15dp" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnSettings"
-                    style="@style/Widget.Material3.Button.TonalButton"
                     android:layout_width="0dp"
-                    android:layout_height="38dp"
+                    android:layout_height="40dp"
                     android:layout_weight="1"
                     android:layout_marginStart="4dp"
+                    android:background="@drawable/bg_btn_secondary_glass"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
                     android:text="@string/settings"
+                    android:textColor="@color/text_primary"
                     android:textSize="11.5sp"
-                    app:cornerRadius="10dp"
+                    app:backgroundTint="@null"
+                    app:cornerRadius="14dp"
                     app:icon="@drawable/ic_settings"
+                    app:iconTint="@color/gold_bright"
                     app:iconSize="15dp" />
             </LinearLayout>
         </LinearLayout>
@@ -764,3 +800,13 @@
 
     </LinearLayout>
 </ScrollView>
+
+    <include
+        android:id="@+id/onboardingInclude"
+        layout="@layout/overlay_onboarding" />
+
+    <include
+        android:id="@+id/splashInclude"
+        layout="@layout/overlay_splash" />
+
+</FrameLayout>

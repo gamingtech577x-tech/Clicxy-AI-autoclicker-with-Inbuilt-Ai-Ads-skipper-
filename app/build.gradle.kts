@@ -8,7 +8,7 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.cliski"
+        applicationId = "com.clicxy"
         minSdk = 26
         targetSdk = 35
         versionCode = 1
@@ -17,20 +17,6 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
             useSupportLibrary = true
-        }
-    }
-
-    flavorDimensions += "theme"
-    productFlavors {
-        create("witching") {
-            dimension = "theme"
-            applicationIdSuffix = ".witching"
-            versionNameSuffix = "-witching"
-        }
-        create("emerald") {
-            dimension = "theme"
-            applicationIdSuffix = ".emerald"
-            versionNameSuffix = "-emerald"
         }
     }
 

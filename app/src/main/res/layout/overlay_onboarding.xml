@@ -1,0 +1,175 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/onboardingOverlay"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#B0010705"
+    android:clickable="true"
+    android:focusable="true"
+    android:padding="20dp"
+    android:visibility="gone">
+
+    <LinearLayout
+        android:id="@+id/onboardingCard"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:background="@drawable/bg_tutorial_glass"
+        android:elevation="18dp"
+        android:orientation="vertical"
+        android:padding="20dp">
+
+        <!-- Top row: step badge + always-visible Skip button -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:layout_marginBottom="16dp">
+
+            <TextView
+                android:id="@+id/tvTutorialBadge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_pill_teal"
+                android:paddingHorizontal="11dp"
+                android:paddingVertical="4dp"
+                android:text="WELCOME • 1 / 7"
+                android:textColor="@color/gold_bright"
+                android:textSize="10sp"
+                android:textStyle="bold"
+                android:letterSpacing="0.06" />
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1" />
+
+            <TextView
+                android:id="@+id/btnTutorialSkip"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_btn_secondary_glass"
+                android:clickable="true"
+                android:focusable="true"
+                android:paddingHorizontal="14dp"
+                android:paddingVertical="6dp"
+                android:text="Skip"
+                android:textColor="@color/text_secondary"
+                android:textSize="11.5sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- Swapping page content container -->
+        <ScrollView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:maxHeight="380dp"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:id="@+id/tutorialPageContainer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_horizontal"
+                android:orientation="vertical"
+                android:paddingBottom="8dp">
+
+                <FrameLayout
+                    android:layout_width="64dp"
+                    android:layout_height="64dp"
+                    android:background="@drawable/bg_btn_icon_glass"
+                    android:padding="14dp">
+
+                    <ImageView
+                        android:id="@+id/ivTutorialIcon"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:src="@drawable/ic_launcher_fg"
+                        android:tint="@color/gold_bright"
+                        android:contentDescription="Feature icon" />
+                </FrameLayout>
+
+                <TextView
+                    android:id="@+id/tvTutorialTitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:gravity="center"
+                    android:text="Welcome to Clicxy"
+                    android:textColor="@color/gold_bright"
+                    android:textSize="21sp"
+                    android:textStyle="bold"
+                    android:shadowColor="@color/accent_glow_strong"
+                    android:shadowRadius="14" />
+
+                <TextView
+                    android:id="@+id/tvTutorialSummary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:gravity="center"
+                    android:lineSpacingExtra="3dp"
+                    android:text="Your all-in-one frosted emerald assistant combining Auto Clicker, Macros, Smart Ad Skipper, and Free Gemini Vision AI."
+                    android:textColor="@color/text_primary"
+                    android:textSize="13sp" />
+
+                <!-- Feature bullet highlights rendered dynamically -->
+                <LinearLayout
+                    android:id="@+id/tutorialBullets"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:background="@drawable/bg_card"
+                    android:orientation="vertical"
+                    android:padding="12dp" />
+            </LinearLayout>
+        </ScrollView>
+
+        <!-- Progress indicator dots -->
+        <LinearLayout
+            android:id="@+id/tutorialDots"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:layout_marginBottom="16dp"
+            android:gravity="center"
+            android:orientation="horizontal" />
+
+        <!-- Bottom adaptive navigation buttons -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/btnTutorialBack"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_weight="0.8"
+                android:layout_marginEnd="8dp"
+                android:background="@drawable/bg_btn_secondary_glass"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:text="Back"
+                android:textColor="@color/text_primary"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btnTutorialNext"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_weight="1.35"
+                android:background="@drawable/bg_btn_primary_glass"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:text="Next →"
+                android:textColor="@color/text_on_teal"
+                android:textSize="13.5sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

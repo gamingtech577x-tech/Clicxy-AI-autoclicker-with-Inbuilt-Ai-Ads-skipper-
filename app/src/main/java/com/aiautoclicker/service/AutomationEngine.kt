@@ -1474,7 +1474,7 @@ class AutomationEngine(
                                 listOf(HighlightBox(rect, if (s.ocrTestMode) "TEST AI: ${t.label}" else "AI: ${t.label}", s.ocrTestMode))
                             )
                             if (hitsOverlay) {
-                                RuntimeState.setAiStatusSummary("AI refused (over Cliski menu)")
+                                RuntimeState.setAiStatusSummary("AI refused (over Clicxy menu)")
                             } else if (s.ocrTestMode) {
                                 RuntimeState.setAiStatusSummary("AI TEST → ${t.label} ($tx,$ty)")
                                 RuntimeState.updateDiagnostics {

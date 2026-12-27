@@ -194,7 +194,8 @@ data class AppSettings(
     val activeMacroId: String? = null,
     val activeMode: AutomationMode = AutomationMode.OCR_MATCH,
     val lastTargetText: String = "",
-    val tapDurationMs: Long = 45L
+    val tapDurationMs: Long = 45L,
+    val onboardingCompleted: Boolean = false
 ) {
     companion object {
         const val DEFAULT_AI_MODEL: String = "gemini-3.5-flash-lite"

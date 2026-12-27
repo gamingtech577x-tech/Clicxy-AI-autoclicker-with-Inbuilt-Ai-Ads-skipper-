@@ -371,9 +371,9 @@ object Engine {
         val winClass = if (AdAccessibilityService.lastPkg == snap.pkg) AdAccessibilityService.lastClass else ""
 
         // ---- Safety: never act on payment / password / protected apps ----
-        // Exclude ALL Cliski overlays (toolbar + Ad Monitor + tap markers) from taps!
+        // Exclude ALL Clicxy overlays (toolbar + Ad Monitor + tap markers) from taps!
         if (snap.pkg.isNotEmpty() && !snap.pkg.lowercase().contains("vending") &&
-            snap.pkg != "com.cliski" && snap.pkg != "com.aiautoclicker"
+            !snap.pkg.startsWith("com.clicxy") && snap.pkg != "com.cliski" && snap.pkg != "com.aiautoclicker"
         ) {
             lastNonVendingAtMs = now
         }

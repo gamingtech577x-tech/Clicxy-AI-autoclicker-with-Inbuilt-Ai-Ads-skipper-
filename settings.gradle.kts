@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Cliski"
+rootProject.name = "Clicxy"
 include(":app")

@@ -289,6 +289,15 @@ class SettingsActivity : AppCompatActivity() {
             Toast.makeText(this, "Daily AI counter reset", Toast.LENGTH_SHORT).show()
         }
 
+        binding.btnReplayTutorial.setOnClickListener {
+            val intent = android.content.Intent(this, MainActivity::class.java).apply {
+                flags = android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP
+                putExtra(MainActivity.EXTRA_SHOW_TUTORIAL, true)
+            }
+            startActivity(intent)
+            finish()
+        }
+
         binding.btnResetSettings.setOnClickListener {
             AlertDialog.Builder(this)
                 .setTitle("Reset Settings?")

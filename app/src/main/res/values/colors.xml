@@ -1,80 +1,80 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Base AMOLED Dark + Metallic Gold Palette (overridden per Gradle productFlavor) -->
-    <color name="bg_charcoal">#FF000000</color>
-    <color name="bg_surface">#FF0C0C0F</color>
-    <color name="bg_surface_elevated">#FF15151A</color>
-    <color name="bg_surface_pressed">#FF211C10</color>
-    <color name="bg_overlay_toolbar">#EE070709</color>
-    <color name="border_subtle">#38D4AF37</color>
-    <color name="border_gold_active">#B3F3CE6B</color>
+    <!-- Dark Emerald Glass Theme (Obsidian Black + Luminous Emerald Aura) -->
+    <color name="bg_charcoal">#FF010605</color>
+    <color name="bg_surface">#FF04100C</color>
+    <color name="bg_surface_elevated">#FF071B14</color>
+    <color name="bg_surface_pressed">#FF0B2A1F</color>
+    <color name="bg_overlay_toolbar">#EE030C09</color>
+    <color name="border_subtle">#4534D399</color>
+    <color name="border_gold_active">#CC6EE7B7</color>
 
-    <!-- Primary accents (aliased to existing names for zero layout churn) -->
-    <color name="teal_primary">#FFD4AF37</color>
-    <color name="teal_bright">#FFF3CE6B</color>
-    <color name="teal_dark">#FF9E7E23</color>
-    <color name="teal_tint">#22D4AF37</color>
-    <color name="teal_tint_strong">#44D4AF37</color>
+    <!-- Primary Emerald-Mint accents -->
+    <color name="teal_primary">#FF10B981</color>
+    <color name="teal_bright">#FF6EE7B7</color>
+    <color name="teal_dark">#FF047857</color>
+    <color name="teal_tint">#2410B981</color>
+    <color name="teal_tint_strong">#4A10B981</color>
 
-    <color name="gold_primary">#FFD4AF37</color>
-    <color name="gold_bright">#FFF3CE6B</color>
-    <color name="gold_deep">#FF9E7E23</color>
-    <color name="gold_soft">#33D4AF37</color>
+    <color name="gold_primary">#FF10B981</color>
+    <color name="gold_bright">#FF6EE7B7</color>
+    <color name="gold_deep">#FF047857</color>
+    <color name="gold_soft">#3310B981</color>
 
     <!-- Semantic gradient, glow & surface tokens -->
-    <color name="accent_alt_1">#FFE5C158</color>
-    <color name="accent_alt_2">#FFC9A227</color>
-    <color name="accent_glow_soft">#66F3CE6B</color>
-    <color name="accent_glow_mid">#88F3CE6B</color>
-    <color name="accent_glow_strong">#AAF3CE6B</color>
-    <color name="accent_glow_pill">#99F3CE6B</color>
+    <color name="accent_alt_1">#FF34D399</color>
+    <color name="accent_alt_2">#FF059669</color>
+    <color name="accent_glow_soft">#6610B981</color>
+    <color name="accent_glow_mid">#8834D399</color>
+    <color name="accent_glow_strong">#BB34D399</color>
+    <color name="accent_glow_pill">#9934D399</color>
 
-    <color name="card_start">#E8141319</color>
-    <color name="card_end">#E80B0A0E</color>
-    <color name="card_stroke">#3DD4AF37</color>
+    <color name="card_start">#C8071B14</color>
+    <color name="card_end">#D8030C09</color>
+    <color name="card_stroke">#4D34D399</color>
 
-    <color name="header_start">#F00B0A0F</color>
-    <color name="header_end">#F017130A</color>
+    <color name="header_start">#DC041D14</color>
+    <color name="header_end">#DC020B08</color>
 
-    <color name="pill_start">#36F3CE6B</color>
-    <color name="pill_end">#1AD4AF37</color>
-    <color name="pill_stroke">#CCF3CE6B</color>
+    <color name="pill_start">#3810B981</color>
+    <color name="pill_end">#1C047857</color>
+    <color name="pill_stroke">#CC6EE7B7</color>
 
-    <color name="toolbar_start">#F009080E</color>
-    <color name="toolbar_center">#F00F0C12</color>
-    <color name="toolbar_end">#F01B1408</color>
-    <color name="toolbar_stroke">#88F3CE6B</color>
+    <color name="toolbar_start">#EE020A07</color>
+    <color name="toolbar_center">#EE051610</color>
+    <color name="toolbar_end">#EE07241A</color>
+    <color name="toolbar_stroke">#9934D399</color>
 
-    <color name="monitor_btn_bg">#FF161513</color>
-    <color name="monitor_btn_stroke">#44D4AF37</color>
+    <color name="monitor_btn_bg">#FF061611</color>
+    <color name="monitor_btn_stroke">#5534D399</color>
 
-    <color name="handle_start">#FFF3CE6B</color>
-    <color name="handle_end">#FFB89020</color>
-    <color name="handle_stroke">#FFF8F5EC</color>
+    <color name="handle_start">#FF6EE7B7</color>
+    <color name="handle_end">#FF059669</color>
+    <color name="handle_stroke">#FFECFDF5</color>
 
-    <color name="row_selected_bg">#FF262010</color>
-    <color name="row_normal_bg">#FF141418</color>
+    <color name="row_selected_bg">#FF0A2A1E</color>
+    <color name="row_normal_bg">#FF04100C</color>
 
-    <color name="secondary_container_bg">#FF262010</color>
+    <color name="secondary_container_bg">#FF0A2A1E</color>
 
-    <color name="launcher_icon_primary">#FFF3CE6B</color>
-    <color name="launcher_icon_secondary">#FFD4AF37</color>
+    <color name="launcher_icon_primary">#FFA7F3D0</color>
+    <color name="launcher_icon_secondary">#FF10B981</color>
 
-    <color name="text_primary">#FFF8F5EC</color>
-    <color name="text_secondary">#FFB0A899</color>
-    <color name="text_muted">#FF6F6A60</color>
-    <color name="text_on_teal">#FF0A0802</color>
+    <color name="text_primary">#FFECFDF5</color>
+    <color name="text_secondary">#FF9EC5B5</color>
+    <color name="text_muted">#FF5D8273</color>
+    <color name="text_on_teal">#FF021A12</color>
 
-    <color name="status_ok">#FF22C55E</color>
-    <color name="status_ok_tint">#2622C55E</color>
-    <color name="status_warn">#FFF3CE6B</color>
-    <color name="status_warn_tint">#26F3CE6B</color>
-    <color name="status_error">#FFEF4444</color>
-    <color name="status_error_tint">#26EF4444</color>
-    <color name="status_idle">#FF6F6A60</color>
-    <color name="status_idle_tint">#266F6A60</color>
+    <color name="status_ok">#FF34D399</color>
+    <color name="status_ok_tint">#2834D399</color>
+    <color name="status_warn">#FFA7F3D0</color>
+    <color name="status_warn_tint">#28A7F3D0</color>
+    <color name="status_error">#FFFB7185</color>
+    <color name="status_error_tint">#28FB7185</color>
+    <color name="status_idle">#FF5D8273</color>
+    <color name="status_idle_tint">#285D8273</color>
 
-    <color name="selection_scrim">#77000000</color>
-    <color name="marker_fill">#E6D4AF37</color>
-    <color name="marker_stroke">#FFF8F5EC</color>
+    <color name="selection_scrim">#77010605</color>
+    <color name="marker_fill">#E610B981</color>
+    <color name="marker_stroke">#FFECFDF5</color>
 </resources>

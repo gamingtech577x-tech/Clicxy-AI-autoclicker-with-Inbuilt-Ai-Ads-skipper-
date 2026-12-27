@@ -46,7 +46,13 @@ import kotlinx.coroutines.launch
 class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
+    private lateinit var onboardingHelper: OnboardingHelper
     private var pillPulse: android.animation.AnimatorSet? = null
+
+    companion object {
+        const val EXTRA_SHOW_TUTORIAL = "extra_show_tutorial"
+        private var splashPlayedThisSession = false
+    }
 
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -67,7 +73,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
-        applySystemBarInsets(binding.root)
+        applySystemBarInsets(binding.mainScroll)
 
         val filter = IntentFilter(FloatingToolbarService.BROADCAST_EXIT_APP)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -76,23 +82,33 @@ class MainActivity : AppCompatActivity() {
             registerReceiver(exitReceiver, filter)
         }
 
+        val repo = AiAutoClickerApp.instance.repository
+        onboardingHelper = OnboardingHelper(
+            overlay = binding.onboardingInclude.onboardingOverlay,
+            backdropToBlur = binding.mainScroll,
+            onFinished = {
+                val updated = repo.updateSettings { it.copy(onboardingCompleted = true) }
+                RuntimeState.setSettings(updated)
+            }
+        )
+
         requestNotificationPermissionIfNeeded()
         bindClicks()
         observeState()
 
-        // Smooth staggered entrance, glowing status pulse, and tactile press feedback
+        binding.btnOpenTutorial.setOnClickListener {
+            onboardingHelper.show(startIndex = 0)
+        }
+
+        // Smooth staggered entrance, glowing status pulse, and tactile spring press feedback
         UiEffects.enableSmoothLayout(binding.mainContent)
-        UiEffects.animateEntrance(
-            binding.cardHeader,
-            binding.cardPermissions,
-            binding.cardControls,
-            binding.cardModes,
-            binding.cardUtilities,
-            binding.cardAreas,
-            binding.cardDiagnostics
-        )
         pillPulse = UiEffects.startPulseGlow(binding.tvStatePill)
         UiEffects.attachPressScale(
+            binding.btnOpenTutorial,
+            binding.cardAccessibility,
+            binding.cardOverlay,
+            binding.cardCapture,
+            binding.cardAutomation,
             binding.btnEnableMenu,
             binding.btnDisableMenu,
             binding.btnSelectArea,
@@ -100,6 +116,49 @@ class MainActivity : AppCompatActivity() {
             binding.btnAutoSkip,
             binding.btnSettings
         )
+
+        val forceTutorial = intent?.getBooleanExtra(EXTRA_SHOW_TUTORIAL, false) == true
+        val needsOnboarding = forceTutorial || !repo.loadSettings().onboardingCompleted
+
+        val triggerDashboardEntrance = {
+            UiEffects.animateEntrance(
+                binding.cardHeader,
+                binding.cardPermissions,
+                binding.cardControls,
+                binding.cardModes,
+                binding.cardUtilities,
+                binding.cardAreas,
+                binding.cardDiagnostics
+            )
+            if (needsOnboarding) {
+                binding.mainScroll.postDelayed({
+                    if (!isFinishing && !isDestroyed) onboardingHelper.show(0)
+                }, 260L)
+            }
+        }
+
+        if (!splashPlayedThisSession && !forceTutorial) {
+            splashPlayedThisSession = true
+            UiEffects.playOpeningAnimation(
+                overlay = binding.splashInclude.splashOverlay,
+                backdropToBlur = binding.mainScroll,
+                logo = binding.splashInclude.splashLogoWrap,
+                wordmark = binding.splashInclude.splashWordmark,
+                tagline = binding.splashInclude.splashTagline,
+                ringOuter = binding.splashInclude.splashRingOuter,
+                ringInner = binding.splashInclude.splashRingInner,
+                onRevealed = { triggerDashboardEntrance() }
+            )
+        } else {
+            triggerDashboardEntrance()
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.getBooleanExtra(EXTRA_SHOW_TUTORIAL, false)) {
+            onboardingHelper.show(startIndex = 0)
+        }
     }
 
     override fun onResume() {
@@ -535,7 +594,7 @@ class MainActivity : AppCompatActivity() {
     private fun openAccessibilitySettingsWithHint() {
         Toast.makeText(
             this,
-            "Enable 'Cliski' manually under Downloaded / Installed apps",
+            "Enable 'Clicxy' manually under Downloaded / Installed apps",
             Toast.LENGTH_LONG
         ).show()
         startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))

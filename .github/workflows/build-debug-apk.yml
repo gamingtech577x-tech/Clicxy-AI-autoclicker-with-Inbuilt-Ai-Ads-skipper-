@@ -1,4 +1,4 @@
-name: Build Debug APKs
+name: Build Clicxy Debug APK
 
 on:
   push:
@@ -29,28 +29,15 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Test Witching Hour flavor
-        run: ./gradlew testWitchingDebugUnitTest --stacktrace
+      - name: Run unit tests
+        run: ./gradlew testDebugUnitTest --stacktrace
 
-      - name: Assemble Witching Hour APK
-        run: ./gradlew assembleWitchingDebug --stacktrace
+      - name: Assemble debug APK
+        run: ./gradlew assembleDebug --stacktrace
 
-      - name: Upload Witching Hour APK artifact
+      - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Cliski-WitchingHour-apk
-          path: app/build/outputs/apk/witching/debug/*.apk
-          if-no-files-found: error
-
-      - name: Test Dark Emerald flavor
-        run: ./gradlew testEmeraldDebugUnitTest --stacktrace
-
-      - name: Assemble Dark Emerald APK
-        run: ./gradlew assembleEmeraldDebug --stacktrace
-
-      - name: Upload Dark Emerald APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: Cliski-DarkEmerald-apk
-          path: app/build/outputs/apk/emerald/debug/*.apk
+          name: Clicxy-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error

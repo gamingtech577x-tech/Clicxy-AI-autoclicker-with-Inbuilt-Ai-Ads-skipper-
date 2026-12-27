@@ -86,7 +86,7 @@ object GeminiVisionClient {
             User goal: "$cleanedGoal"
 
             Locate the single best clickable button/element matching the goal right now.
-            Do NOT tap payment/purchase/password/uninstall buttons or Cliski's own floating toolbar/AD MONITOR overlay.
+            Do NOT tap payment/purchase/password/uninstall buttons or Clicxy's own floating toolbar/AD MONITOR overlay.
             Return coordinates on a 0..1000 normalized grid (x=0 left..1000 right, y=0 top..1000 bottom).
             If the button has a STATIC repeating text label (like "Next", "Claim", "Continue", "OK", "Submit" — NOT a changing number/quiz answer!), set reusable=true and put its exact visible text in match_text so the app can click it instantly offline next time.
 
@@ -119,7 +119,7 @@ object GeminiVisionClient {
         }
         val hasShot = screenshot != null
         val prompt = """
-            You are an Android automation macro builder inside the Cliski Auto Clicker app.
+            You are an Android automation macro builder inside the Clicxy Auto Clicker app.
             Convert the user's request into a valid ordered macro JSON.
 
             User request: "$cleaned"
@@ -133,7 +133,7 @@ object GeminiVisionClient {
 
             Rules:
             - Include realistic delay_before_ms (e.g. 100) and delay_after_ms (e.g. 250-500).
-            - Never create actions targeting payment/UPI/OTP/password/uninstall or Cliski overlays.
+            - Never create actions targeting payment/UPI/OTP/password/uninstall or Clicxy overlays.
             - Keep the macro concise (1 to 12 actions).
 
             Respond with ONLY compact JSON:

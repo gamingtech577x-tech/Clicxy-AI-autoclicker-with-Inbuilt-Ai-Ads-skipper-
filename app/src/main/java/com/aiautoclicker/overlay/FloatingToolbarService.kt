@@ -178,9 +178,9 @@ class FloatingToolbarService : Service() {
                 currentShowLabels = settings.toolbarShowLabels
                 currentToolbarOrder = settings.toolbarOrder
                 if (isCollapsed) {
-                    showCollapsedHandle()
+                    showCollapsedHandle(animateIn = true)
                 } else {
-                    showExpandedToolbar(settings.toolbarLayout)
+                    showExpandedToolbar(settings.toolbarLayout, animateIn = true)
                 }
                 if (settings.showAdMonitor) {
                     ensureAdMonitorOverlay()
@@ -441,14 +441,33 @@ class FloatingToolbarService : Service() {
             contentDescription = "Minimize or expand Ad Monitor"
             setOnClickListener {
                 val repo = AiAutoClickerApp.instance.repository
-                val expand = adMonitorBody?.visibility != View.VISIBLE
-                adMonitorBody?.visibility = if (expand) View.VISIBLE else View.GONE
+                val body = adMonitorBody
+                val expand = body?.visibility != View.VISIBLE
                 text = if (expand) "▾" else "▴"
                 val updated = repo.updateSettings { it.copy(adMonitorExpanded = expand) }
                 RuntimeState.setSettings(updated)
-                root.post {
-                    clampAdMonitorInsideScreen()
-                    updateAdMonitorExclusionRect()
+                if (body != null) {
+                    body.animate().cancel()
+                    if (expand) {
+                        body.alpha = 0f
+                        body.scaleY = 0.85f
+                        body.visibility = View.VISIBLE
+                        body.animate().alpha(1f).scaleY(1f).setDuration(190L)
+                            .setInterpolator(android.view.animation.DecelerateInterpolator(1.8f))
+                            .withEndAction {
+                                clampAdMonitorInsideScreen()
+                                updateAdMonitorExclusionRect()
+                            }.start()
+                    } else {
+                        body.animate().alpha(0f).scaleY(0.85f).setDuration(150L)
+                            .withEndAction {
+                                body.visibility = View.GONE
+                                body.scaleY = 1f
+                                body.alpha = 1f
+                                clampAdMonitorInsideScreen()
+                                updateAdMonitorExclusionRect()
+                            }.start()
+                    }
                 }
             }
         }
@@ -695,7 +714,7 @@ class FloatingToolbarService : Service() {
         RuntimeState.removeExclusionRect("ad_monitor")
     }
 
-    private fun showExpandedToolbar(layoutMode: ToolbarLayout) {
+    private fun showExpandedToolbar(layoutMode: ToolbarLayout, animateIn: Boolean = false) {
         removeCollapsedHandle()
         val settings = RuntimeState.settings.value
         val scale = settings.toolbarScale.coerceIn(0.60f, 1.45f)
@@ -842,6 +861,34 @@ class FloatingToolbarService : Service() {
         container.post {
             clampToolbarInsideScreen()
             updateToolbarExclusionRect()
+        }
+
+        if (animateIn) {
+            container.alpha = 0f
+            container.scaleX = 0.80f
+            container.scaleY = 0.80f
+            container.animate()
+                .alpha(1f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .setDuration(260L)
+                .setInterpolator(android.view.animation.OvershootInterpolator(1.25f))
+                .start()
+
+            for (i in 0 until grid.childCount) {
+                val child = grid.getChildAt(i)
+                child.alpha = 0f
+                child.scaleX = 0.72f
+                child.scaleY = 0.72f
+                child.animate()
+                    .alpha(1f)
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setStartDelay(30L + i * 24L)
+                    .setDuration(220L)
+                    .setInterpolator(android.view.animation.OvershootInterpolator(1.4f))
+                    .start()
+            }
         }
     }
 
@@ -1180,15 +1227,39 @@ class FloatingToolbarService : Service() {
         }
     }
 
+    private var isToolbarTransitioning = false
+
     private fun collapseToHandle() {
+        if (isToolbarTransitioning) return
         val repo = AiAutoClickerApp.instance.repository
         val updated = repo.updateSettings { it.copy(toolbarCollapsed = true) }
         RuntimeState.setSettings(updated)
         isCollapsed = true
-        showCollapsedHandle()
+
+        val currentToolbar = toolbarView
+        if (currentToolbar == null) {
+            showCollapsedHandle(animateIn = true)
+            return
+        }
+        isToolbarTransitioning = true
+        val slideDir = if ((toolbarParams?.x ?: 0) < DisplayHelper.getMetrics(this).width / 2) -1f else 1f
+        val d = DisplayHelper.dpToPx(this, 18f).toFloat()
+        currentToolbar.animate().cancel()
+        currentToolbar.animate()
+            .alpha(0f)
+            .scaleX(0.72f)
+            .scaleY(0.72f)
+            .translationX(slideDir * d)
+            .setDuration(200L)
+            .setInterpolator(android.view.animation.AccelerateInterpolator(1.3f))
+            .withEndAction {
+                isToolbarTransitioning = false
+                showCollapsedHandle(animateIn = true)
+            }
+            .start()
     }
 
-    private fun showCollapsedHandle() {
+    private fun showCollapsedHandle(animateIn: Boolean = false) {
         val prevX = toolbarParams?.x ?: handleParams?.x
         val prevY = toolbarParams?.y ?: handleParams?.y
         removeToolbarView()
@@ -1207,7 +1278,7 @@ class FloatingToolbarService : Service() {
                 DisplayHelper.dpToPx(context, 10f)
             )
             elevation = DisplayHelper.dpToPx(context, 8f).toFloat()
-            contentDescription = "Reopen AI Auto Clicker menu"
+            contentDescription = "Reopen Clicxy floating menu"
         }
 
         val lp = WindowManager.LayoutParams(
@@ -1237,6 +1308,7 @@ class FloatingToolbarService : Service() {
                     startX = lp.x
                     startY = lp.y
                     moved = false
+                    handle.animate().scaleX(0.90f).scaleY(0.90f).setDuration(80L).start()
                     true
                 }
 
@@ -1262,12 +1334,26 @@ class FloatingToolbarService : Service() {
                     true
                 }
 
-                MotionEvent.ACTION_UP -> {
-                    if (!moved) {
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    handle.animate().scaleX(1f).scaleY(1f).setDuration(110L).start()
+                    if (!moved && event.actionMasked == MotionEvent.ACTION_UP && !isToolbarTransitioning) {
+                        isToolbarTransitioning = true
                         val repo = AiAutoClickerApp.instance.repository
                         val updated = repo.updateSettings { it.copy(toolbarCollapsed = false) }
                         RuntimeState.setSettings(updated)
-                        showExpandedToolbar(updated.toolbarLayout)
+                        handle.animate().cancel()
+                        handle.animate()
+                            .alpha(0f)
+                            .scaleX(0.45f)
+                            .scaleY(0.45f)
+                            .rotation(25f)
+                            .setDuration(150L)
+                            .setInterpolator(android.view.animation.AccelerateInterpolator())
+                            .withEndAction {
+                                isToolbarTransitioning = false
+                                showExpandedToolbar(updated.toolbarLayout, animateIn = true)
+                            }
+                            .start()
                     }
                     true
                 }
@@ -1280,6 +1366,21 @@ class FloatingToolbarService : Service() {
         collapsedHandleView = handle
         handleParams = lp
         RuntimeState.setExclusionRect("toolbar", PixelRect(lp.x, lp.y, lp.x + size, lp.y + size))
+
+        if (animateIn) {
+            handle.alpha = 0f
+            handle.scaleX = 0.35f
+            handle.scaleY = 0.35f
+            handle.rotation = -20f
+            handle.animate()
+                .alpha(1f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .rotation(0f)
+                .setDuration(260L)
+                .setInterpolator(android.view.animation.OvershootInterpolator(1.8f))
+                .start()
+        }
     }
 
     private fun handlePlayPauseClicked() {
