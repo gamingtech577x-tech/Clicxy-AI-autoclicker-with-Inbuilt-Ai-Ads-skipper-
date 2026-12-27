@@ -20,6 +20,7 @@ import com.aiautoclicker.core.NormalizedRect
 import com.aiautoclicker.core.RuntimeState
 import com.aiautoclicker.core.SkipReference
 import com.aiautoclicker.databinding.ActivityReferenceCropBinding
+import com.aiautoclicker.util.applySystemBarInsets
 import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
@@ -42,6 +43,7 @@ class ReferenceCropActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityReferenceCropBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        applySystemBarInsets(binding.root)
 
         binding.btnBack.setOnClickListener { finish() }
         binding.btnCancelCrop.setOnClickListener { finish() }

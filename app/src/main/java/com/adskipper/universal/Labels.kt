@@ -23,9 +23,11 @@ object Labels {
 
     private val junk = Regex("[^\\p{L}\\p{M}\\p{N}: ]")
     private val spaces = Regex("\\s+")
-    private val countdown1 = Regex("(skip|close|dismiss|reward|continue|closes|ends|remaining|grant|granted|स्किप|बंद)\\D{0,18}\\d+")
-    private val countdown2 = Regex("\\d+\\s*(s|sec|secs|seconds)?\\s*(to skip|to close|until|left|remaining)")
-    private val countdownTimer = Regex("^(ad|video|reward)?\\s*\\d{1,2}:\\d{2}$|^in\\s+\\d{1,2}\\s*(s|sec|secs|seconds)?$|^\\d{1,2}\\s*(s|sec|secs|seconds)$")
+
+    // Strict ad-specific countdowns ONLY — never match generic app text like "Reward 11/25", "10:10" clock, or "3 attempts left"!
+    private val countdownSkipClose = Regex("(?<!\\p{L})(skip|close|dismiss|स्किप|बंद)(?!\\p{L})\\D{0,14}\\d+\\s*(s|sec|secs|seconds)?(?!\\p{L})")
+    private val countdownToSkip = Regex("\\b\\d+\\s*(s|sec|secs|seconds)\\s*(to skip|to close|until skip|until close)\\b")
+    private val countdownAdTimer = Regex("^(?:ad|video ad|advert)\\b\\s*[:•-]?\\s*(\\d{1,2}:\\d{2}|\\d{1,2}\\s*(s|sec|secs|seconds))\\b")
 
     fun normalize(raw: String): String {
         val lower = raw.lowercase(Locale.ROOT)
@@ -35,8 +37,8 @@ object Labels {
 
     fun isTimerText(raw: String): Boolean {
         val n = normalize(raw)
-        if (n.isEmpty() || n.length > 24) return false
-        return countdownTimer.matches(n)
+        if (n.isEmpty() || n.length > 30) return false
+        return countdownSkipClose.containsMatchIn(n) || countdownToSkip.containsMatchIn(n) || countdownAdTimer.containsMatchIn(n)
     }
 
     fun classify(raw: String): Kind? {
@@ -45,7 +47,7 @@ object Labels {
         if (t.lowercase(Locale.ROOT) in glyphs) return Kind.GLYPH
         val n = normalize(t)
         if (n.isEmpty()) return null
-        if (countdown1.containsMatchIn(n) || countdown2.containsMatchIn(n) || countdownTimer.matches(n)) return Kind.COUNTDOWN
+        if (isTimerText(n)) return Kind.COUNTDOWN
         val alphaOnly = n.replace(":", " ").trim()
         if (alphaOnly in skip) return Kind.SKIP
         if (alphaOnly in close) return Kind.CLOSE

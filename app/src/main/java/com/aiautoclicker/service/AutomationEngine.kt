@@ -64,6 +64,15 @@ class AutomationEngine(
         if (currentState == AutomationState.RUNNING) return
 
         val settings = RuntimeState.settings.value
+        if (settings.runMode == com.aiautoclicker.core.AppRunMode.SKIPPER_ONLY) {
+            RuntimeState.updateDiagnostics {
+                it.copy(
+                    lastAction = "Skipper-only mode",
+                    statusMessage = "Mode is Ad Skipper Only — switch to Clicker or Both"
+                )
+            }
+            return
+        }
         if (!RuntimeState.accessibilityConnected.value) {
             RuntimeState.updateDiagnostics {
                 it.copy(
@@ -74,9 +83,11 @@ class AutomationEngine(
             return
         }
 
+        val allowAutoSwitch = settings.runMode == com.aiautoclicker.core.AppRunMode.BOTH_AUTO && settings.autoSwitchOnAd
+
         // If an ad is actively on screen right now and auto-switch is enabled, queue Auto Clicker
         // instead of fighting Ad Skipper or tapping inside the ad!
-        if (settings.autoSwitchOnAd &&
+        if (allowAutoSwitch &&
             (com.adskipper.universal.Engine.isAdSessionActive() || RuntimeState.adDetectedActive.value)
         ) {
             pausedForAd = true
@@ -119,9 +130,11 @@ class AutomationEngine(
             }
         }
 
-        // Start passive Ad Guard watching automatically so ads trigger instant switch-over
-        if (settings.autoSwitchOnAd || settings.autoSkipEnabled) {
+        // Start passive Ad Guard watching ONLY in BOTH_AUTO mode (never in CLICKER_ONLY!)
+        if (allowAutoSwitch) {
             scope.launch { com.adskipper.universal.Engine.startGuardWatch() }
+        } else if (settings.runMode == com.aiautoclicker.core.AppRunMode.CLICKER_ONLY) {
+            scope.launch { com.adskipper.universal.Engine.stopGuardWatch() }
         }
     }
 
@@ -186,7 +199,8 @@ class AutomationEngine(
                 statusMessage = "Paused — pending taps cancelled"
             )
         }
-        if (!RuntimeState.settings.value.autoSkipEnabled) {
+        val settings = RuntimeState.settings.value
+        if (settings.runMode != com.aiautoclicker.core.AppRunMode.SKIPPER_ONLY && !settings.autoSkipEnabled) {
             scope.launch { com.adskipper.universal.Engine.stopGuardWatch() }
         }
     }
@@ -201,7 +215,9 @@ class AutomationEngine(
         mainJob = null
         macroRunner.reset()
         RuntimeState.clearHighlights()
-        val keepSkipper = RuntimeState.settings.value.autoSkipEnabled
+        val settings = RuntimeState.settings.value
+        val keepSkipper = settings.runMode == com.aiautoclicker.core.AppRunMode.SKIPPER_ONLY ||
+            (settings.runMode != com.aiautoclicker.core.AppRunMode.CLICKER_ONLY && settings.autoSkipEnabled)
         if (!keepSkipper) {
             scope.launch { com.adskipper.universal.Engine.stopGuardWatch() }
         }
@@ -220,7 +236,16 @@ class AutomationEngine(
 
     @Synchronized
     fun startAutoSkipIfEnabled() {
-        if (!RuntimeState.settings.value.autoSkipEnabled) {
+        val settings = RuntimeState.settings.value
+        if (settings.runMode == com.aiautoclicker.core.AppRunMode.CLICKER_ONLY) {
+            stopAutoSkip()
+            return
+        }
+        if (settings.runMode == com.aiautoclicker.core.AppRunMode.BOTH_AUTO && !settings.autoSkipEnabled) {
+            // In BOTH_AUTO mode, Ad Skipper stays in quiet standby until Auto Clicker starts and an ad appears.
+            return
+        }
+        if (!settings.autoSkipEnabled && settings.runMode != com.aiautoclicker.core.AppRunMode.SKIPPER_ONLY) {
             stopAutoSkip()
             return
         }
@@ -235,7 +260,7 @@ class AutomationEngine(
         stabilityGuard.reset()
         invalidateTemplateCache()
         lastAutoSkipTapAtMs = 0L
-        val resumeClick = pausedForAd
+        val resumeClick = pausedForAd && RuntimeState.settings.value.runMode == com.aiautoclicker.core.AppRunMode.BOTH_AUTO
         scope.launch {
             com.adskipper.universal.Engine.stop()
             if (resumeClick) {

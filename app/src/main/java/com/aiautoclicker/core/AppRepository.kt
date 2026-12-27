@@ -40,7 +40,8 @@ class AppRepository(context: Context) {
             toolbarLayout = rawLayout ?: ToolbarLayout.TWO_COLUMN,
             toolbarOrder = cleanOrder
         )
-        var migrated = base
+        val rawRunMode = parsed.runMode as AppRunMode?
+        var migrated = base.copy(runMode = rawRunMode ?: AppRunMode.BOTH_AUTO)
         if (parsed.settingsSchemaVersion < 2) {
             migrated = migrated.copy(
                 showAdMonitor = true,
@@ -51,8 +52,14 @@ class AppRepository(context: Context) {
         }
         if (parsed.settingsSchemaVersion < 3) {
             migrated = migrated.copy(
-                autoSwitchOnAd = true,
-                settingsSchemaVersion = 3
+                autoSwitchOnAd = true
+            )
+        }
+        if (parsed.settingsSchemaVersion < 4) {
+            migrated = migrated.copy(
+                runMode = rawRunMode ?: AppRunMode.BOTH_AUTO,
+                autoSwitchOnAd = (rawRunMode ?: AppRunMode.BOTH_AUTO) == AppRunMode.BOTH_AUTO,
+                settingsSchemaVersion = 4
             )
         }
         return migrated

@@ -19,6 +19,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.adskipper.universal.DebugLog
 import com.adskipper.universal.Engine
@@ -26,12 +27,15 @@ import com.adskipper.universal.EngineState
 import com.adskipper.universal.Prefs
 import com.aiautoclicker.AiAutoClickerApp
 import com.aiautoclicker.R
+import com.aiautoclicker.core.AppRunMode
+import com.aiautoclicker.core.AutomationState
 import com.aiautoclicker.core.RuntimeState
 import com.aiautoclicker.core.SkipReference
 import com.aiautoclicker.databinding.ActivityAutoSkipBinding
 import com.aiautoclicker.overlay.SelectionOverlayService
 import com.aiautoclicker.service.ScreenCaptureService
 import com.aiautoclicker.util.DisplayHelper
+import com.aiautoclicker.util.applySystemBarInsets
 import com.google.android.material.materialswitch.MaterialSwitch
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -64,6 +68,7 @@ class AutoSkipActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityAutoSkipBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        applySystemBarInsets(binding.root)
 
         binding.btnBack.setOnClickListener { finish() }
         bindControls()
@@ -94,6 +99,10 @@ class AutoSkipActivity : AppCompatActivity() {
     private fun bindControls() {
         val repo = AiAutoClickerApp.instance.repository
         val s = repo.loadSettings()
+
+        binding.btnSkipRunClickerOnly.setOnClickListener { setRunMode(AppRunMode.CLICKER_ONLY) }
+        binding.btnSkipRunSkipperOnly.setOnClickListener { setRunMode(AppRunMode.SKIPPER_ONLY) }
+        binding.btnSkipRunBothAuto.setOnClickListener { setRunMode(AppRunMode.BOTH_AUTO) }
 
         setMasterSwitch(Engine.state != EngineState.STOPPED || s.autoSkipEnabled)
         binding.swUseA11y.isChecked = s.autoSkipUseAccessibility
@@ -147,12 +156,18 @@ class AutoSkipActivity : AppCompatActivity() {
 
         binding.swAutoSwitchOnAd.isChecked = s.autoSwitchOnAd
         binding.swAutoSwitchOnAd.setOnCheckedChangeListener { _, checked ->
-            val updated = repo.updateSettings { it.copy(autoSwitchOnAd = checked) }
+            if (updatingSwitch) return@setOnCheckedChangeListener
+            val updated = repo.updateSettings {
+                it.copy(
+                    autoSwitchOnAd = checked,
+                    runMode = if (checked) AppRunMode.BOTH_AUTO else if (it.autoSkipEnabled) AppRunMode.SKIPPER_ONLY else AppRunMode.CLICKER_ONLY
+                )
+            }
             RuntimeState.setSettings(updated)
-            if (checked && RuntimeState.automationState.value == com.aiautoclicker.core.AutomationState.RUNNING) {
+            if (checked && RuntimeState.automationState.value == AutomationState.RUNNING) {
                 Engine.startGuardWatch()
-            } else if (!checked && !updated.autoSkipEnabled) {
-                Engine.stopGuardWatch()
+            } else if (!checked && updated.runMode == AppRunMode.CLICKER_ONLY) {
+                Engine.stop()
             }
         }
 
@@ -225,12 +240,70 @@ class AutoSkipActivity : AppCompatActivity() {
         }
     }
 
+    private fun setRunMode(runMode: AppRunMode) {
+        val repo = AiAutoClickerApp.instance.repository
+        val engine = AiAutoClickerApp.instance.automationEngine
+        val updated = repo.updateSettings { s ->
+            when (runMode) {
+                AppRunMode.CLICKER_ONLY -> s.copy(
+                    runMode = AppRunMode.CLICKER_ONLY,
+                    autoSwitchOnAd = false,
+                    autoSkipEnabled = false
+                )
+                AppRunMode.SKIPPER_ONLY -> s.copy(
+                    runMode = AppRunMode.SKIPPER_ONLY,
+                    autoSwitchOnAd = false,
+                    autoSkipEnabled = true
+                )
+                AppRunMode.BOTH_AUTO -> s.copy(
+                    runMode = AppRunMode.BOTH_AUTO,
+                    autoSwitchOnAd = true,
+                    autoSkipEnabled = false
+                )
+            }
+        }
+        RuntimeState.setSettings(updated)
+        when (runMode) {
+            AppRunMode.CLICKER_ONLY -> {
+                Engine.stop()
+                Toast.makeText(this, "Mode: Auto Clicker Only (Ad Skipper OFF)", Toast.LENGTH_SHORT).show()
+            }
+            AppRunMode.SKIPPER_ONLY -> {
+                engine.stop(releaseCapture = false)
+                Engine.start()
+                if ((updated.autoSkipUseOcr || updated.autoSkipUseTemplateMatching) && !RuntimeState.screenCaptureActive.value) {
+                    ProjectionPermissionActivity.launch(this, startAutoSkipOnGrant = true)
+                }
+                Toast.makeText(this, "Mode: Ad Skipper Only", Toast.LENGTH_SHORT).show()
+            }
+            AppRunMode.BOTH_AUTO -> {
+                if (RuntimeState.automationState.value == AutomationState.RUNNING) {
+                    Engine.startGuardWatch()
+                } else {
+                    Engine.stop()
+                }
+                Toast.makeText(this, "Mode: Both (Ad Skipper waits in standby for ads)", Toast.LENGTH_SHORT).show()
+            }
+        }
+        refreshEngineUi()
+    }
+
     private fun setAutoSkipActive(enabled: Boolean) {
         val repo = AiAutoClickerApp.instance.repository
-        val updated = repo.updateSettings { it.copy(autoSkipEnabled = enabled) }
+        val currentMode = RuntimeState.settings.value.runMode
+        val updated = repo.updateSettings {
+            if (enabled) {
+                it.copy(
+                    autoSkipEnabled = true,
+                    runMode = if (currentMode == AppRunMode.CLICKER_ONLY) AppRunMode.SKIPPER_ONLY else currentMode
+                )
+            } else {
+                it.copy(autoSkipEnabled = false)
+            }
+        }
         RuntimeState.setSettings(updated)
         if (enabled) {
-            AiAutoClickerApp.instance.automationEngine.startAutoSkipIfEnabled()
+            Engine.start()
             if ((updated.autoSkipUseOcr || updated.autoSkipUseTemplateMatching) && !RuntimeState.screenCaptureActive.value) {
                 ProjectionPermissionActivity.launch(this, startAutoSkipOnGrant = true)
             }
@@ -280,6 +353,31 @@ class AutoSkipActivity : AppCompatActivity() {
     }
 
     private fun observeState() {
+        lifecycleScope.launch {
+            RuntimeState.settings.collectLatest { settings ->
+                val goldBg = ContextCompat.getColor(this@AutoSkipActivity, R.color.teal_primary)
+                val darkBg = ContextCompat.getColor(this@AutoSkipActivity, R.color.bg_surface_elevated)
+                val goldFg = ContextCompat.getColor(this@AutoSkipActivity, R.color.text_on_teal)
+                val mutedFg = ContextCompat.getColor(this@AutoSkipActivity, R.color.text_secondary)
+
+                fun styleBtn(btn: com.google.android.material.button.MaterialButton, active: Boolean) {
+                    btn.setBackgroundColor(if (active) goldBg else darkBg)
+                    btn.setTextColor(if (active) goldFg else mutedFg)
+                }
+
+                styleBtn(binding.btnSkipRunClickerOnly, settings.runMode == AppRunMode.CLICKER_ONLY)
+                styleBtn(binding.btnSkipRunSkipperOnly, settings.runMode == AppRunMode.SKIPPER_ONLY)
+                styleBtn(binding.btnSkipRunBothAuto, settings.runMode == AppRunMode.BOTH_AUTO)
+                binding.tvSkipRunModeHint.text = when (settings.runMode) {
+                    AppRunMode.CLICKER_ONLY -> "Run Mode: Auto Clicker Only (Skipper OFF)"
+                    AppRunMode.SKIPPER_ONLY -> "Run Mode: Ad Skipper Only (Clicker OFF)"
+                    AppRunMode.BOTH_AUTO -> "Run Mode: Both (Standby until ad appears)"
+                }
+                updatingSwitch = true
+                binding.swAutoSwitchOnAd.isChecked = settings.autoSwitchOnAd
+                updatingSwitch = false
+            }
+        }
         lifecycleScope.launch {
             RuntimeState.skipReferences.collectLatest { refs ->
                 renderReferences(refs)

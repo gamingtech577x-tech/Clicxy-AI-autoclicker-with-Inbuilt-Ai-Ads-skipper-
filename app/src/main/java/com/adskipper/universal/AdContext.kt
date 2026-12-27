@@ -2,16 +2,23 @@ package com.adskipper.universal
 
 import java.util.Locale
 
-/** Decides how likely it is that the current screen is an advertisement, and blocks protected screens. */
+/** Decides how likely it is that the current screen is a FULL-SCREEN advertisement, and blocks protected screens. */
 object AdContext {
     class Result(val score: Float, val reasons: List<String>, val countdown: Boolean)
 
-    private val sdk = listOf(
-        "com.google.android.gms.ads", "adactivity", "com.applovin", "com.unity3d.ads", "com.unity3d.services",
-        "com.facebook.ads", "com.ironsource", "com.vungle", "com.chartboost", "com.mbridge", "com.inmobi",
-        "com.bytedance.sdk.openadsdk", "com.mopub", "com.adcolony", "com.fyber", "com.startapp",
-        "com.smaato", "com.pubmatic", "com.yandex.mobile.ads", "net.pubnative", "com.tapjoy",
-        "interstitial", "rewardedad", "fullscreenad", "admob", "adview"
+    // Full-screen ad activity/SDK signatures (avoid overly generic 'adview' which matches tiny embedded banners!)
+    private val fullscreenSdkActivities = listOf(
+        "adactivity", "interstitial", "rewardedad", "fullscreenad",
+        "ttfullscreenvideo", "ttrewardvideo", "applovinfullscreen",
+        "vungleactivity", "unityads", "chartboost", "inmobi.ads",
+        "ironsource.sdk.controller", "facebook.ads.audience", "mbridge.msdk.reward"
+    )
+    private val sdkContainerHints = listOf(
+        "com.google.android.gms.ads", "com.applovin", "com.unity3d.ads", "com.unity3d.services",
+        "com.facebook.ads", "com.ironsource", "com.vungle", "com.chartboost", "com.mbridge",
+        "com.inmobi", "com.bytedance.sdk.openadsdk", "com.mopub", "com.adcolony", "com.fyber",
+        "com.startapp", "com.smaato", "com.pubmatic", "com.yandex.mobile.ads", "net.pubnative",
+        "com.tapjoy", "adactivity", "interstitial", "rewardedad", "fullscreenad", "admob"
     )
     private val blockedPackages = listOf(
         "vending", "paisa", "phonepe", "paytm", "bank", "wallet", "settings",
@@ -21,12 +28,18 @@ object AdContext {
     private val blockedText = Regex(
         "\\b(card number|cvv|cvc|upi pin|enter pin|otp|payment method|pay now|place order|confirm payment|complete purchase|billing|password)\\b"
     )
-    private val idAd = Regex("(^|[_:/.])(ad|ads|advert\\w*|interstitial\\w*|admob\\w*|adview\\w*)([_:/.]|$)")
+    private val idAd = Regex("(^|[_:/.])(interstitial\\w*|rewarded_ad\\w*|admob_interstitial\\w*|full_?screen_?ad\\w*)([_:/.]|$)")
+
+    fun hasFullscreenSdkActivity(windowClass: String): Boolean {
+        if (windowClass.isEmpty()) return false
+        val l = windowClass.lowercase(Locale.ROOT)
+        return fullscreenSdkActivities.any { l.contains(it) }
+    }
 
     fun hasSdkHint(s: String): Boolean {
         if (s.isEmpty()) return false
         val l = s.lowercase(Locale.ROOT)
-        return sdk.any { l.contains(it) }
+        return sdkContainerHints.any { l.contains(it) }
     }
 
     fun blockReason(pkg: String, joinedNormalized: String, playOverlay: Boolean = false): String? {
@@ -50,32 +63,37 @@ object AdContext {
     ): Result {
         var s = 0f
         val why = ArrayList<String>()
-        if (sdkHint || hasSdkHint(windowClass)) { s += 0.65f; why.add("ad SDK window") }
+        val isFsActivity = hasFullscreenSdkActivity(windowClass)
+        if (isFsActivity || sdkHint) {
+            s += 0.70f
+            why.add(if (isFsActivity) "fullscreen ad activity" else "fullscreen ad container")
+        }
 
         var adLabel = false
         var sponsored = false
         var cta = false
-        var reward = false
         var skipLabel = false
         for (raw in texts) {
             val n = Labels.normalize(raw)
             if (n.isEmpty() || n.length > 60) continue
-            if (n == "ad" || n == "ads" || (n.startsWith("ad ") && n.length <= 24 && n.any { it.isDigit() })) adLabel = true
+            if (n == "ad" || n == "ads" || Regex("^ad\\s+\\d+\\s+of\\s+\\d+$").matches(n)) adLabel = true
             else if (n.contains("advertisement") || n.contains("sponsored") || n.contains("adchoices") ||
                 n.contains("ad choices") || n.contains("why this ad") || n.startsWith("ads by") || n.startsWith("ads served by") ||
                 n.contains("विज्ञापन") || n.contains("anuncio") || n.contains("werbung")
             ) sponsored = true
             else if (n == "skip ad" || n == "skip ads" || n == "close ad" || n == "close ads" || n == "skip advertisement") skipLabel = true
             else if (n == "install" || n == "install now" || n == "learn more" || n == "download" || n == "play now" || n == "shop now") cta = true
-            else if (n.contains("to earn") || n.contains("reward") || n.contains("watch video") || n.contains("watch ad")) reward = true
         }
-        if (adLabel) { s += 0.4f; why.add("'Ad' label") }
-        if (sponsored) { s += 0.45f; why.add("sponsored/advertisement text") }
-        if (skipLabel) { s += 0.4f; why.add("skip/close ad text") }
-        if (countdown) { s += 0.5f; why.add("countdown") }
-        if (reward) { s += 0.2f; why.add("reward text") }
-        if (cta) { s += 0.15f; why.add("install/learn-more button") }
-        if (ids.any { idAd.containsMatchIn(it.lowercase(Locale.ROOT)) }) { s += 0.3f; why.add("ad view id") }
+        // Normal quiz/offer apps commonly show "reward", "offers", or tiny banner ads.
+        // Require strong, genuine full-screen ad signals before triggering!
+        if (adLabel) { s += 0.30f; why.add("'Ad' badge") }
+        if (sponsored) { s += 0.40f; why.add("sponsored/advertisement text") }
+        if (skipLabel) { s += 0.55f; why.add("skip/close ad text") }
+        if (countdown) { s += 0.45f; why.add("ad skip countdown") }
+        if (cta && (adLabel || sponsored || skipLabel || countdown || sdkHint || isFsActivity)) {
+            s += 0.15f; why.add("install/learn-more button")
+        }
+        if (ids.any { idAd.containsMatchIn(it.lowercase(Locale.ROOT)) }) { s += 0.35f; why.add("fullscreen ad view id") }
         if (sticky) { s += 0.25f; why.add("just tapped") }
         return Result(minOf(1f, s), why, countdown)
     }

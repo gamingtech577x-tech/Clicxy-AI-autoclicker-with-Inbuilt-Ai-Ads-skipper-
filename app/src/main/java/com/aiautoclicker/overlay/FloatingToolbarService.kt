@@ -8,6 +8,7 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.IBinder
 import android.provider.Settings
@@ -16,6 +17,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
+import android.widget.FrameLayout
 import android.widget.GridLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -23,6 +25,7 @@ import android.widget.TextView
 import android.widget.Toast
 import com.aiautoclicker.AiAutoClickerApp
 import com.aiautoclicker.R
+import com.aiautoclicker.core.AppRunMode
 import com.aiautoclicker.core.AutomationMode
 import com.aiautoclicker.core.AutomationState
 import com.aiautoclicker.core.Macro
@@ -144,6 +147,23 @@ class FloatingToolbarService : Service() {
                 return START_NOT_STICKY
             }
 
+            ACTION_SHOW_MARKERS -> {
+                if (canDrawOverlays()) {
+                    showTapMarkers()
+                }
+                return START_NOT_STICKY
+            }
+
+            ACTION_HIDE_MARKERS -> {
+                hideTapMarkers()
+                return START_NOT_STICKY
+            }
+
+            ACTION_CLEAR_MARKERS -> {
+                clearAllTapMarkers()
+                return START_NOT_STICKY
+            }
+
             else -> {
                 if (!canDrawOverlays()) {
                     Toast.makeText(this, "Grant overlay permission first", Toast.LENGTH_SHORT).show()
@@ -217,7 +237,9 @@ class FloatingToolbarService : Service() {
         }
         serviceScope.launch {
             RuntimeState.settings.collectLatest { settings ->
+                updatePlayPauseUi(RuntimeState.automationState.value, RuntimeState.pausedForAd.value)
                 updateSkipUi(settings.autoSkipEnabled, RuntimeState.adDetectedActive.value)
+                refreshAdMonitorUi()
                 val needsRebuild = toolbarView != null && !isCollapsed && (
                     currentToolbarLayout != settings.toolbarLayout ||
                         abs(currentToolbarScale - settings.toolbarScale) > 0.01f ||
@@ -577,29 +599,35 @@ class FloatingToolbarService : Service() {
     private fun refreshAdMonitorUi() {
         val eng = com.adskipper.universal.Engine
         val st = eng.state
+        val mode = RuntimeState.settings.value.runMode
         val adActive = RuntimeState.adDetectedActive.value
         val adPausedClick = RuntimeState.pausedForAd.value
         val guardWatching = RuntimeState.adGuardWatching.value
         val testOn = com.adskipper.universal.Prefs.testMode
 
         val dotColor = when {
+            mode == AppRunMode.CLICKER_ONLY -> "#6F6A60"                               // Muted: disabled by mode
             st == com.adskipper.universal.EngineState.RUNNING && adActive -> "#F3CE6B" // Gold: active ad (auto-clicker paused)
-            st == com.adskipper.universal.EngineState.RUNNING -> "#22C55E"             // Emerald: watching / monitoring
+            st == com.adskipper.universal.EngineState.RUNNING -> "#22C55E"             // Emerald: standby / monitoring
             st == com.adskipper.universal.EngineState.PAUSED -> "#F5B041"              // Amber: paused
-            else -> "#6F6A60"                                                          // Muted: stopped
+            else -> "#6F6A60"                                                          // Muted: standby/stopped
         }
         adMonitorDot?.setTextColor(Color.parseColor(dotColor))
-        adMonitorTestBadge?.visibility = if (testOn) View.VISIBLE else View.GONE
+        adMonitorTestBadge?.visibility = if (testOn && mode != AppRunMode.CLICKER_ONLY) View.VISIBLE else View.GONE
         adMonitorStatus?.text = when {
-            adPausedClick && adActive -> "AD ACTIVE (Auto Clicker paused) • ${eng.status}"
-            guardWatching && st == com.adskipper.universal.EngineState.RUNNING -> "GUARD • ${eng.status}"
+            mode == AppRunMode.CLICKER_ONLY -> "OFF (Clicker Only mode)"
+            adPausedClick && adActive -> "AD ACTIVE (Clicker paused) • ${eng.status}"
+            adActive -> "AD ACTIVE • ${eng.status}"
+            mode == AppRunMode.BOTH_AUTO && st == com.adskipper.universal.EngineState.STOPPED -> "STANDBY (Starts with Auto Clicker)"
+            guardWatching && st == com.adskipper.universal.EngineState.RUNNING -> "STANDBY • ${eng.status}"
+            mode == AppRunMode.SKIPPER_ONLY && st == com.adskipper.universal.EngineState.RUNNING -> "MONITORING • ${eng.status}"
             else -> eng.status
         }
         adMonitorStats?.text = "Ads ${eng.adsDetected} • Taps ${eng.taps} • Closed ${eng.dismissed} • Scans ${eng.scans}"
 
         val isRunning = st != com.adskipper.universal.EngineState.STOPPED
         adMonitorSkipBtn?.text = if (isRunning) "OFF" else "SKIP"
-        adMonitorSkipBtn?.setTextColor(Color.parseColor(if (isRunning) "#EF4444" else "#F3CE6B"))
+        adMonitorSkipBtn?.setTextColor(Color.parseColor(if (isRunning) "#EF4444" else if (mode == AppRunMode.CLICKER_ONLY) "#6F6A60" else "#F3CE6B"))
         adMonitorTestBtn?.setTextColor(Color.parseColor(if (testOn) "#F3CE6B" else "#6F6A60"))
         adMonitorPauseBtn?.text = if (st == com.adskipper.universal.EngineState.PAUSED) "RES" else "PAUSE"
     }
@@ -780,7 +808,7 @@ class FloatingToolbarService : Service() {
         currentToolbarOrder = order
         isCollapsed = false
 
-        updatePlayPauseUi(RuntimeState.automationState.value)
+        updatePlayPauseUi(RuntimeState.automationState.value, RuntimeState.pausedForAd.value)
         updateSkipUi(settings.autoSkipEnabled, RuntimeState.adDetectedActive.value)
         container.post {
             clampToolbarInsideScreen()
@@ -1226,6 +1254,11 @@ class FloatingToolbarService : Service() {
     }
 
     private fun handlePlayPauseClicked() {
+        val settings = RuntimeState.settings.value
+        if (settings.runMode == AppRunMode.SKIPPER_ONLY) {
+            Toast.makeText(this, "Mode is Skipper Only — switch to Clicker Only or Both", Toast.LENGTH_SHORT).show()
+            return
+        }
         val engine = AiAutoClickerApp.instance.automationEngine
         val state = RuntimeState.automationState.value
         if (state == AutomationState.RUNNING || RuntimeState.pausedForAd.value) {
@@ -1238,9 +1271,8 @@ class FloatingToolbarService : Service() {
             return
         }
 
-        val settings = RuntimeState.settings.value
         val needsCapture = settings.activeMode == AutomationMode.OCR_MATCH ||
-            settings.autoSwitchOnAd ||
+            (settings.runMode == AppRunMode.BOTH_AUTO && settings.autoSwitchOnAd) ||
             (settings.activeMode == AutomationMode.MACRO && hasEnabledOcrAction())
 
         if (needsCapture && !RuntimeState.screenCaptureActive.value) {
@@ -1260,27 +1292,44 @@ class FloatingToolbarService : Service() {
     }
 
     private fun handleQuickToggleAutoSkip() {
+        val settings = RuntimeState.settings.value
+        if (settings.runMode == AppRunMode.CLICKER_ONLY) {
+            Toast.makeText(this, "Mode is Clicker Only — switch to Both or Skipper Only", Toast.LENGTH_SHORT).show()
+            return
+        }
         val repo = AiAutoClickerApp.instance.repository
-        val next = !RuntimeState.settings.value.autoSkipEnabled
+        val currentlyActive = com.adskipper.universal.Engine.state != com.adskipper.universal.EngineState.STOPPED || settings.autoSkipEnabled
+        val next = !currentlyActive
         val updated = repo.updateSettings { it.copy(autoSkipEnabled = next) }
         RuntimeState.setSettings(updated)
 
         if (next) {
-            AiAutoClickerApp.instance.automationEngine.startAutoSkipIfEnabled()
+            com.adskipper.universal.Engine.start()
             if ((updated.autoSkipUseOcr || updated.autoSkipUseTemplateMatching) && !RuntimeState.screenCaptureActive.value) {
                 ProjectionPermissionActivity.launch(this, startAutoSkipOnGrant = true)
             }
-            Toast.makeText(this, "Auto Skip enabled", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Ad Skipper started", Toast.LENGTH_SHORT).show()
         } else {
             AiAutoClickerApp.instance.automationEngine.stopAutoSkip()
-            Toast.makeText(this, "Auto Skip disabled", Toast.LENGTH_SHORT).show()
+            Toast.makeText(
+                this,
+                if (updated.runMode == AppRunMode.BOTH_AUTO) "Ad Skipper stopped (back to standby)" else "Ad Skipper stopped",
+                Toast.LENGTH_SHORT
+            ).show()
         }
+        refreshAdMonitorUi()
     }
 
     private fun updatePlayPauseUi(state: AutomationState, pausedForAd: Boolean = false) {
         val icon = playPauseIcon ?: return
         val label = playPauseLabel ?: return
+        val skipperOnly = RuntimeState.settings.value.runMode == AppRunMode.SKIPPER_ONLY
         when {
+            skipperOnly -> {
+                icon.setImageResource(R.drawable.ic_play)
+                icon.imageTintList = ColorStateList.valueOf(Color.parseColor("#6F6A60"))
+                label.text = "Off"
+            }
             pausedForAd -> {
                 icon.setImageResource(R.drawable.ic_pause)
                 icon.imageTintList = ColorStateList.valueOf(Color.parseColor("#F3CE6B"))
@@ -1302,11 +1351,14 @@ class FloatingToolbarService : Service() {
     private fun updateSkipUi(enabled: Boolean, adActive: Boolean = false) {
         val icon = skipIcon ?: return
         val label = skipLabel ?: return
+        val mode = RuntimeState.settings.value.runMode
         val guardOn = RuntimeState.adGuardWatching.value
+        val engineRunning = com.adskipper.universal.Engine.state == com.adskipper.universal.EngineState.RUNNING
         val color = when {
+            mode == AppRunMode.CLICKER_ONLY -> "#6F6A60"
             adActive -> "#F3CE6B"
-            enabled -> "#22C55E"
-            guardOn -> "#D4AF37"
+            enabled || (mode == AppRunMode.SKIPPER_ONLY && engineRunning) -> "#22C55E"
+            guardOn && engineRunning -> "#D4AF37"
             else -> "#B0A899"
         }
         icon.imageTintList = ColorStateList.valueOf(Color.parseColor(color))
@@ -1340,19 +1392,48 @@ class FloatingToolbarService : Service() {
         runCatching { windowManager.updateViewLayout(v, p) }
     }
 
-    // ---- Movable numbered tap markers ----
+    // ---- Movable numbered tap markers (with per-point × remove badge) ----
 
     private fun toggleTapMarkers() {
         if (tapMarkerViews.isNotEmpty()) {
-            removeAllTapMarkerViews()
-            RuntimeState.setTapMarkersVisible(false)
+            hideTapMarkers()
         } else {
-            if (tapMarkers.isEmpty()) {
-                addTapMarkerOnScreen()
-            } else {
-                tapMarkers.forEach { attachMarkerView(it) }
-                RuntimeState.setTapMarkersVisible(true)
-            }
+            showTapMarkers()
+        }
+    }
+
+    private fun showTapMarkers() {
+        if (tapMarkers.isEmpty()) {
+            addTapMarkerOnScreen()
+        } else {
+            tapMarkers.forEach { attachMarkerView(it) }
+            RuntimeState.setTapMarkersVisible(tapMarkerViews.isNotEmpty())
+        }
+    }
+
+    private fun hideTapMarkers() {
+        removeAllTapMarkerViews()
+        RuntimeState.setTapMarkersVisible(false)
+    }
+
+    private fun clearAllTapMarkers() {
+        removeAllTapMarkerViews()
+        tapMarkers = emptyList()
+        AiAutoClickerApp.instance.repository.saveTapMarkers(emptyList())
+        RuntimeState.setTapMarkersVisible(false)
+    }
+
+    private fun removeSingleTapMarker(markerId: String) {
+        tapMarkerViews.remove(markerId)?.let { (view, _) ->
+            runCatching { windowManager.removeView(view) }
+        }
+        RuntimeState.removeExclusionRect("marker_$markerId")
+        val removed = tapMarkers.firstOrNull { it.id == markerId }
+        tapMarkers = tapMarkers.filterNot { it.id == markerId }
+        AiAutoClickerApp.instance.repository.saveTapMarkers(tapMarkers)
+        RuntimeState.setTapMarkersVisible(tapMarkerViews.isNotEmpty())
+        if (removed != null) {
+            Toast.makeText(this, "Removed ${removed.label}", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -1369,35 +1450,64 @@ class FloatingToolbarService : Service() {
         AiAutoClickerApp.instance.repository.saveTapMarkers(tapMarkers)
         attachMarkerView(marker)
         RuntimeState.setTapMarkersVisible(true)
-        Toast.makeText(this, "Point $nextNum added — drag to position, tap to add to macro", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Point $nextNum added — drag to place, tap to add, × to remove", Toast.LENGTH_SHORT).show()
     }
 
     private fun attachMarkerView(marker: TapMarker) {
         if (tapMarkerViews.containsKey(marker.id)) return
-        val size = DisplayHelper.dpToPx(this, 34f)
+        val circleSize = DisplayHelper.dpToPx(this, 34f)
+        val delSize = DisplayHelper.dpToPx(this, 18f)
+        val wrapSize = DisplayHelper.dpToPx(this, 44f)
         val m = DisplayHelper.getMetrics(this)
+
+        val container = FrameLayout(this)
 
         val tv = TextView(this).apply {
             text = marker.number.toString()
-            setTextColor(Color.WHITE)
+            setTextColor(Color.parseColor("#0A0802"))
             textSize = 13f
             setTypeface(typeface, Typeface.BOLD)
             gravity = Gravity.CENTER
             setBackgroundResource(R.drawable.bg_collapsed_handle)
             elevation = DisplayHelper.dpToPx(context, 6f).toFloat()
+            layoutParams = FrameLayout.LayoutParams(circleSize, circleSize, Gravity.BOTTOM or Gravity.START)
         }
 
+        val delBadge = TextView(this).apply {
+            text = "×"
+            setTextColor(Color.WHITE)
+            textSize = 11f
+            setTypeface(typeface, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            elevation = DisplayHelper.dpToPx(context, 8f).toFloat()
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#EF4444"))
+                setStroke(DisplayHelper.dpToPx(context, 1.2f), Color.parseColor("#0A0802"))
+            }
+            contentDescription = "Remove ${marker.label}"
+            layoutParams = FrameLayout.LayoutParams(delSize, delSize, Gravity.TOP or Gravity.END)
+            setOnClickListener {
+                removeSingleTapMarker(marker.id)
+            }
+        }
+
+        container.addView(tv)
+        container.addView(delBadge)
+
+        val circleOffsetX = circleSize / 2f
+        val circleOffsetY = wrapSize - circleSize / 2f
         val lp = WindowManager.LayoutParams(
-            size,
-            size,
+            wrapSize,
+            wrapSize,
             overlayWindowType(),
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = (marker.normX * m.width - size / 2f).roundToInt()
-            y = (marker.normY * m.height - size / 2f).roundToInt()
+            x = (marker.normX * m.width - circleOffsetX).roundToInt().coerceIn(0, (m.width - wrapSize).coerceAtLeast(0))
+            y = (marker.normY * m.height - circleOffsetY).roundToInt().coerceIn(0, (m.height - wrapSize).coerceAtLeast(0))
         }
 
         var downX = 0f
@@ -1425,12 +1535,13 @@ class FloatingToolbarService : Service() {
                     }
                     if (moved) {
                         val dm = DisplayHelper.getMetrics(this)
-                        lp.x = (startX + dx.roundToInt()).coerceIn(0, (dm.width - size).coerceAtLeast(0))
-                        lp.y = (startY + dy.roundToInt()).coerceIn(0, (dm.height - size).coerceAtLeast(0))
-                        runCatching { windowManager.updateViewLayout(tv, lp) }
-                        val nx = (lp.x + size / 2f) / dm.width.coerceAtLeast(1)
-                        val ny = (lp.y + size / 2f) / dm.height.coerceAtLeast(1)
+                        lp.x = (startX + dx.roundToInt()).coerceIn(0, (dm.width - wrapSize).coerceAtLeast(0))
+                        lp.y = (startY + dy.roundToInt()).coerceIn(0, (dm.height - wrapSize).coerceAtLeast(0))
+                        runCatching { windowManager.updateViewLayout(container, lp) }
+                        val nx = (lp.x + circleOffsetX) / dm.width.coerceAtLeast(1)
+                        val ny = (lp.y + circleOffsetY) / dm.height.coerceAtLeast(1)
                         updateMarkerCoords(marker.id, nx.coerceIn(0f, 1f), ny.coerceIn(0f, 1f))
+                        RuntimeState.setExclusionRect("marker_${marker.id}", PixelRect(lp.x, lp.y, lp.x + wrapSize, lp.y + wrapSize))
                     }
                     true
                 }
@@ -1447,9 +1558,9 @@ class FloatingToolbarService : Service() {
         }
 
         runCatching {
-            windowManager.addView(tv, lp)
-            tapMarkerViews[marker.id] = tv to lp
-            RuntimeState.setExclusionRect("marker_${marker.id}", PixelRect(lp.x, lp.y, lp.x + size, lp.y + size))
+            windowManager.addView(container, lp)
+            tapMarkerViews[marker.id] = container to lp
+            RuntimeState.setExclusionRect("marker_${marker.id}", PixelRect(lp.x, lp.y, lp.x + wrapSize, lp.y + wrapSize))
         }
     }
 
@@ -1477,6 +1588,7 @@ class FloatingToolbarService : Service() {
         val action = MacroAction(
             type = MacroActionType.FIXED_TAP,
             label = "Tap ${marker.label}",
+            enabled = true,
             normX = marker.normX,
             normY = marker.normY
         )
@@ -1494,13 +1606,16 @@ class FloatingToolbarService : Service() {
     }
 
     private fun repositionAllTapMarkers() {
-        val size = DisplayHelper.dpToPx(this, 34f)
+        val circleSize = DisplayHelper.dpToPx(this, 34f)
+        val wrapSize = DisplayHelper.dpToPx(this, 44f)
+        val circleOffsetX = circleSize / 2f
+        val circleOffsetY = wrapSize - circleSize / 2f
         val m = DisplayHelper.getMetrics(this)
         for (marker in tapMarkers) {
             val pair = tapMarkerViews[marker.id] ?: continue
             val (view, lp) = pair
-            lp.x = (marker.normX * m.width - size / 2f).roundToInt().coerceIn(0, (m.width - size).coerceAtLeast(0))
-            lp.y = (marker.normY * m.height - size / 2f).roundToInt().coerceIn(0, (m.height - size).coerceAtLeast(0))
+            lp.x = (marker.normX * m.width - circleOffsetX).roundToInt().coerceIn(0, (m.width - wrapSize).coerceAtLeast(0))
+            lp.y = (marker.normY * m.height - circleOffsetY).roundToInt().coerceIn(0, (m.height - wrapSize).coerceAtLeast(0))
             runCatching { windowManager.updateViewLayout(view, lp) }
         }
     }
@@ -1569,6 +1684,9 @@ class FloatingToolbarService : Service() {
         const val ACTION_EXIT_APP = "com.aiautoclicker.toolbar.EXIT_APP"
         const val ACTION_ADD_TAP_MARKER = "com.aiautoclicker.toolbar.ADD_MARKER"
         const val ACTION_TOGGLE_MARKERS = "com.aiautoclicker.toolbar.TOGGLE_MARKERS"
+        const val ACTION_SHOW_MARKERS = "com.aiautoclicker.toolbar.SHOW_MARKERS"
+        const val ACTION_HIDE_MARKERS = "com.aiautoclicker.toolbar.HIDE_MARKERS"
+        const val ACTION_CLEAR_MARKERS = "com.aiautoclicker.toolbar.CLEAR_MARKERS"
         const val BROADCAST_EXIT_APP = "com.aiautoclicker.broadcast.EXIT_APP"
 
         @Volatile
@@ -1596,6 +1714,24 @@ class FloatingToolbarService : Service() {
         fun toggleMarkers(context: Context) {
             context.startService(Intent(context, FloatingToolbarService::class.java).apply {
                 action = ACTION_TOGGLE_MARKERS
+            })
+        }
+
+        fun showMarkers(context: Context) {
+            context.startService(Intent(context, FloatingToolbarService::class.java).apply {
+                action = ACTION_SHOW_MARKERS
+            })
+        }
+
+        fun hideMarkers(context: Context) {
+            context.startService(Intent(context, FloatingToolbarService::class.java).apply {
+                action = ACTION_HIDE_MARKERS
+            })
+        }
+
+        fun clearMarkers(context: Context) {
+            context.startService(Intent(context, FloatingToolbarService::class.java).apply {
+                action = ACTION_CLEAR_MARKERS
             })
         }
     }

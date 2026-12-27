@@ -13,6 +13,12 @@ enum class AutomationMode {
     MACRO
 }
 
+enum class AppRunMode {
+    CLICKER_ONLY,
+    SKIPPER_ONLY,
+    BOTH_AUTO
+}
+
 enum class AutoSkipStatus(val displayLabel: String) {
     DISABLED("Disabled"),
     WAITING_FOR_PERMISSION("Waiting for permission"),
@@ -176,7 +182,8 @@ data class AppSettings(
     val adMonitorX: Int = -1,
     val adMonitorY: Int = -1,
     val autoSwitchOnAd: Boolean = true,
-    val settingsSchemaVersion: Int = 3,
+    val runMode: AppRunMode = AppRunMode.BOTH_AUTO,
+    val settingsSchemaVersion: Int = 4,
     val activeMacroId: String? = null,
     val activeMode: AutomationMode = AutomationMode.OCR_MATCH,
     val lastTargetText: String = "",

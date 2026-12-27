@@ -63,7 +63,11 @@ object AccessibilityDetector {
         node.getBoundsInScreen(r)
         val cls = node.className?.toString() ?: ""
         val id = node.viewIdResourceName ?: ""
-        if (AdContext.hasSdkHint(cls) || AdContext.hasSdkHint(id)) st.sdk = true
+        val isLargeContainer = st.sw > 0 && st.sh > 0 &&
+            r.width() >= st.sw * 0.60f && r.height() >= st.sh * 0.55f
+        if (AdContext.hasFullscreenSdkActivity(cls) || (isLargeContainer && (AdContext.hasSdkHint(cls) || AdContext.hasSdkHint(id)))) {
+            st.sdk = true
+        }
         if (id.isNotEmpty() && st.ids.size < 300) st.ids.add(id)
 
         val effClick: Rect? = if (node.isClickable && !r.isEmpty) Rect(r) else clickAncestor

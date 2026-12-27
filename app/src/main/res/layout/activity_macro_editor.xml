@@ -259,7 +259,7 @@
                         android:layout_marginStart="4dp"
                         android:insetTop="0dp"
                         android:insetBottom="0dp"
-                        android:text="Tap Markers"
+                        android:text="Show Markers"
                         android:textColor="@color/teal_bright"
                         android:textSize="12sp"
                         app:icon="@drawable/ic_point"
@@ -267,6 +267,22 @@
                         app:iconTint="@color/teal_bright"
                         app:strokeColor="@color/teal_dark" />
                 </LinearLayout>
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnClearMarkers"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="34dp"
+                    android:layout_marginBottom="8dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:text="Clear All Tap Points"
+                    android:textColor="@color/status_error"
+                    android:textSize="11.5sp"
+                    app:icon="@drawable/ic_delete"
+                    app:iconSize="14dp"
+                    app:iconTint="@color/status_error"
+                    app:strokeColor="@color/border_subtle" />
 
                 <TextView
                     android:layout_width="wrap_content"

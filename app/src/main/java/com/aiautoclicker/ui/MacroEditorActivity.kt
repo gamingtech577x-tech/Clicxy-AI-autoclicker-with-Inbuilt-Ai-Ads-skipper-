@@ -15,6 +15,8 @@ import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
 import com.aiautoclicker.AiAutoClickerApp
 import com.aiautoclicker.R
 import com.aiautoclicker.core.Macro
@@ -25,7 +27,10 @@ import com.aiautoclicker.core.RuntimeState
 import com.aiautoclicker.databinding.ActivityMacroEditorBinding
 import com.aiautoclicker.overlay.FloatingToolbarService
 import com.aiautoclicker.util.DisplayHelper
+import com.aiautoclicker.util.applySystemBarInsets
 import com.google.android.material.materialswitch.MaterialSwitch
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 class MacroEditorActivity : AppCompatActivity() {
@@ -37,6 +42,7 @@ class MacroEditorActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityMacroEditorBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        applySystemBarInsets(binding.root)
 
         binding.btnBack.setOnClickListener { finish() }
         binding.btnNewMacro.setOnClickListener { showCreateMacroDialog() }
@@ -49,8 +55,23 @@ class MacroEditorActivity : AppCompatActivity() {
                 Toast.makeText(this, "Grant overlay permission first", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
-            FloatingToolbarService.toggleMarkers(this)
-            Toast.makeText(this, "Tap markers toggled on screen", Toast.LENGTH_SHORT).show()
+            if (RuntimeState.tapMarkersVisible.value) {
+                FloatingToolbarService.hideMarkers(this)
+                Toast.makeText(this, "Tap markers hidden", Toast.LENGTH_SHORT).show()
+            } else {
+                FloatingToolbarService.showMarkers(this)
+                Toast.makeText(this, "Tap markers shown on screen", Toast.LENGTH_SHORT).show()
+            }
+        }
+        binding.btnClearMarkers.setOnClickListener {
+            FloatingToolbarService.clearMarkers(this)
+            Toast.makeText(this, "All tap points removed", Toast.LENGTH_SHORT).show()
+        }
+
+        lifecycleScope.launch {
+            RuntimeState.tapMarkersVisible.collectLatest { visible ->
+                updateMarkersButtonUi(visible)
+            }
         }
 
         binding.rgRepeatMode.setOnCheckedChangeListener { _, checkedId ->
@@ -69,11 +90,24 @@ class MacroEditorActivity : AppCompatActivity() {
             ?: existingMacros.firstOrNull()?.id
 
         renderAll()
+        updateMarkersButtonUi(RuntimeState.tapMarkersVisible.value)
+    }
+
+    private fun updateMarkersButtonUi(visible: Boolean) {
+        val goldBg = ContextCompat.getColor(this, R.color.teal_primary)
+        val darkBg = ContextCompat.getColor(this, R.color.bg_surface_elevated)
+        val goldFg = ContextCompat.getColor(this, R.color.text_on_teal)
+        val brightGold = ContextCompat.getColor(this, R.color.teal_bright)
+        binding.btnToggleMarkers.text = if (visible) "Hide Markers" else "Show Markers"
+        binding.btnToggleMarkers.setBackgroundColor(if (visible) goldBg else darkBg)
+        binding.btnToggleMarkers.setTextColor(if (visible) goldFg else brightGold)
+        binding.btnToggleMarkers.iconTint = android.content.res.ColorStateList.valueOf(if (visible) goldFg else brightGold)
     }
 
     override fun onResume() {
         super.onResume()
         renderAll()
+        updateMarkersButtonUi(RuntimeState.tapMarkersVisible.value)
     }
 
     private fun currentMacro(): Macro? {

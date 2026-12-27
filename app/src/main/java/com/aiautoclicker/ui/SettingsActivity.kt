@@ -17,6 +17,7 @@ import com.aiautoclicker.core.RuntimeState
 import com.aiautoclicker.core.ToolbarLayout
 import com.aiautoclicker.databinding.ActivitySettingsBinding
 import com.aiautoclicker.util.DisplayHelper
+import com.aiautoclicker.util.applySystemBarInsets
 import kotlin.math.roundToInt
 
 class SettingsActivity : AppCompatActivity() {
@@ -27,6 +28,7 @@ class SettingsActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivitySettingsBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        applySystemBarInsets(binding.root)
 
         binding.btnBack.setOnClickListener { finish() }
         bindFromCurrentSettings()

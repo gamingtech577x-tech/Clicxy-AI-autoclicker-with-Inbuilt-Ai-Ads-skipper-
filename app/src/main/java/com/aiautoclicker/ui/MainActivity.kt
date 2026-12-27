@@ -26,6 +26,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.aiautoclicker.AiAutoClickerApp
 import com.aiautoclicker.R
+import com.aiautoclicker.core.AppRunMode
 import com.aiautoclicker.core.AutomationMode
 import com.aiautoclicker.core.AutomationState
 import com.aiautoclicker.core.RuntimeState
@@ -36,6 +37,7 @@ import com.aiautoclicker.overlay.SelectionOverlayService
 import com.aiautoclicker.service.AutoClickerAccessibilityService
 import com.aiautoclicker.service.ScreenCaptureService
 import com.aiautoclicker.util.DisplayHelper
+import com.aiautoclicker.util.applySystemBarInsets
 import com.google.android.material.materialswitch.MaterialSwitch
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -63,6 +65,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        applySystemBarInsets(binding.root)
 
         val filter = IntentFilter(FloatingToolbarService.BROADCAST_EXIT_APP)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -114,6 +117,10 @@ class MainActivity : AppCompatActivity() {
                 ProjectionPermissionActivity.launch(this)
             }
         }
+
+        binding.btnRunClickerOnly.setOnClickListener { setRunMode(AppRunMode.CLICKER_ONLY) }
+        binding.btnRunSkipperOnly.setOnClickListener { setRunMode(AppRunMode.SKIPPER_ONLY) }
+        binding.btnRunBothAuto.setOnClickListener { setRunMode(AppRunMode.BOTH_AUTO) }
 
         binding.btnModeOcr.setOnClickListener { setMode(AutomationMode.OCR_MATCH) }
         binding.btnModeMacro.setOnClickListener { setMode(AutomationMode.MACRO) }
@@ -172,6 +179,53 @@ class MainActivity : AppCompatActivity() {
         RuntimeState.setSettings(updated)
     }
 
+    private fun setRunMode(runMode: AppRunMode) {
+        val repo = AiAutoClickerApp.instance.repository
+        val engine = AiAutoClickerApp.instance.automationEngine
+        val updated = repo.updateSettings { s ->
+            when (runMode) {
+                AppRunMode.CLICKER_ONLY -> s.copy(
+                    runMode = AppRunMode.CLICKER_ONLY,
+                    autoSwitchOnAd = false,
+                    autoSkipEnabled = false
+                )
+                AppRunMode.SKIPPER_ONLY -> s.copy(
+                    runMode = AppRunMode.SKIPPER_ONLY,
+                    autoSwitchOnAd = false,
+                    autoSkipEnabled = true
+                )
+                AppRunMode.BOTH_AUTO -> s.copy(
+                    runMode = AppRunMode.BOTH_AUTO,
+                    autoSwitchOnAd = true,
+                    autoSkipEnabled = false
+                )
+            }
+        }
+        RuntimeState.setSettings(updated)
+        when (runMode) {
+            AppRunMode.CLICKER_ONLY -> {
+                com.adskipper.universal.Engine.stop()
+                Toast.makeText(this, "Mode: Auto Clicker Only (Ad Skipper OFF)", Toast.LENGTH_SHORT).show()
+            }
+            AppRunMode.SKIPPER_ONLY -> {
+                engine.stop(releaseCapture = false)
+                com.adskipper.universal.Engine.start()
+                if ((updated.autoSkipUseOcr || updated.autoSkipUseTemplateMatching) && !RuntimeState.screenCaptureActive.value) {
+                    ProjectionPermissionActivity.launch(this, startAutoSkipOnGrant = true)
+                }
+                Toast.makeText(this, "Mode: Ad Skipper Only", Toast.LENGTH_SHORT).show()
+            }
+            AppRunMode.BOTH_AUTO -> {
+                if (RuntimeState.automationState.value == AutomationState.RUNNING) {
+                    com.adskipper.universal.Engine.startGuardWatch()
+                } else {
+                    com.adskipper.universal.Engine.stop()
+                }
+                Toast.makeText(this, "Mode: Both (Ad Skipper waits in standby for ads)", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
     private fun observeState() {
         lifecycleScope.launch {
             RuntimeState.accessibilityConnected.collectLatest { connected ->
@@ -209,19 +263,28 @@ class MainActivity : AppCompatActivity() {
 
         lifecycleScope.launch {
             RuntimeState.settings.collectLatest { settings ->
+                val goldBg = ContextCompat.getColor(this@MainActivity, R.color.teal_primary)
+                val darkBg = ContextCompat.getColor(this@MainActivity, R.color.bg_surface_elevated)
+                val goldFg = ContextCompat.getColor(this@MainActivity, R.color.text_on_teal)
+                val mutedFg = ContextCompat.getColor(this@MainActivity, R.color.text_secondary)
+
+                fun styleBtn(btn: com.google.android.material.button.MaterialButton, active: Boolean) {
+                    btn.setBackgroundColor(if (active) goldBg else darkBg)
+                    btn.setTextColor(if (active) goldFg else mutedFg)
+                }
+
+                styleBtn(binding.btnRunClickerOnly, settings.runMode == AppRunMode.CLICKER_ONLY)
+                styleBtn(binding.btnRunSkipperOnly, settings.runMode == AppRunMode.SKIPPER_ONLY)
+                styleBtn(binding.btnRunBothAuto, settings.runMode == AppRunMode.BOTH_AUTO)
+                binding.tvRunModeHint.text = when (settings.runMode) {
+                    AppRunMode.CLICKER_ONLY -> "Run Mode: Auto Clicker Only (Skipper OFF)"
+                    AppRunMode.SKIPPER_ONLY -> "Run Mode: Ad Skipper Only (Clicker OFF)"
+                    AppRunMode.BOTH_AUTO -> "Run Mode: Both (Auto-Switch on Ad)"
+                }
+
                 val ocrActive = settings.activeMode == AutomationMode.OCR_MATCH
-                binding.btnModeOcr.setBackgroundColor(
-                    ContextCompat.getColor(this@MainActivity, if (ocrActive) R.color.teal_primary else R.color.bg_surface_elevated)
-                )
-                binding.btnModeOcr.setTextColor(
-                    ContextCompat.getColor(this@MainActivity, if (ocrActive) R.color.text_on_teal else R.color.text_secondary)
-                )
-                binding.btnModeMacro.setBackgroundColor(
-                    ContextCompat.getColor(this@MainActivity, if (!ocrActive) R.color.teal_primary else R.color.bg_surface_elevated)
-                )
-                binding.btnModeMacro.setTextColor(
-                    ContextCompat.getColor(this@MainActivity, if (!ocrActive) R.color.text_on_teal else R.color.text_secondary)
-                )
+                styleBtn(binding.btnModeOcr, ocrActive)
+                styleBtn(binding.btnModeMacro, !ocrActive)
                 binding.tvTestModeBadge.visibility = if (settings.ocrTestMode || settings.autoSkipTestMode) View.VISIBLE else View.GONE
             }
         }
