@@ -36,7 +36,7 @@ Only enable permissions if you trust the installed app. Avoid running screen rec
 
 ## 🚀 Installation
 
-1. Download the latest APK from the repository's **Releases** section, if available.
+1. Download the latest APK from the repository's **Actions** section from the latest Build , if available.
 2. Install the APK on your Android device.
 3. Open Clicxy and grant the permissions needed for your chosen features.
 4. Configure your first automation and start using it.
