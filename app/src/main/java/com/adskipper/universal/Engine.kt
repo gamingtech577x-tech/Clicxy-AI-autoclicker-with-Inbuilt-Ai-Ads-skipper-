@@ -160,12 +160,66 @@ object Engine {
         RuntimeState.setAdDetectedActive(false)
     }
 
-    // ---------- controls (used by the floating toolbar Skip button & AutoSkipActivity) ----------
+    @Volatile var isAutoGuardMode: Boolean = false
+        private set
+
+    fun isAdSessionActive(): Boolean = state == EngineState.RUNNING && session != null
+    fun isRunningOrWatching(): Boolean = state != EngineState.STOPPED
+
+    // ---------- controls (used by the floating toolbar Skip button, Ad Guard & AutoSkipActivity) ----------
+
+    /**
+     * Starts passive Ad Guard monitoring when Auto Clicker is running with Auto-Switch enabled.
+     * Does NOT overwrite a user's manually enabled standalone Ad Skipper mode.
+     */
+    @Synchronized
+    fun startGuardWatch(): Boolean {
+        if (state == EngineState.RUNNING) {
+            RuntimeState.setAdGuardWatching(isAutoGuardMode)
+            return true
+        }
+        if (state == EngineState.PAUSED) {
+            return true
+        }
+        resetSessionState()
+        isAutoGuardMode = true
+        RuntimeState.setAdGuardWatching(true)
+        state = EngineState.RUNNING
+        status = "Ad Guard watching"
+        RuntimeState.updateDiagnostics {
+            it.copy(
+                autoSkipStatus = AutoSkipStatus.SCANNING,
+                autoSkipDetail = status
+            )
+        }
+        DebugLog.add("AD GUARD WATCH started (auto-switch ON)")
+        job = scope.launch { runLoop() }
+        notifyChanged()
+        return true
+    }
+
+    /**
+     * Stops Ad Guard ONLY if it was started automatically by Auto Clicker and the user
+     * does NOT have standalone Ad Skipper enabled.
+     */
+    @Synchronized
+    fun stopGuardWatch() {
+        if (!isAutoGuardMode || RuntimeState.settings.value.autoSkipEnabled) return
+        isAutoGuardMode = false
+        RuntimeState.setAdGuardWatching(false)
+        stop()
+    }
 
     @Synchronized
     fun start(): Boolean {
+        isAutoGuardMode = false
+        RuntimeState.setAdGuardWatching(false)
         if (state == EngineState.PAUSED) { resume(); return true }
-        if (state == EngineState.RUNNING) return true
+        if (state == EngineState.RUNNING) {
+            DebugLog.add("Ad Skipper switched to standalone ON")
+            notifyChanged()
+            return true
+        }
         resetSessionState()
         state = EngineState.RUNNING
         status = "Monitoring - no advertisement"
@@ -201,7 +255,7 @@ object Engine {
     fun resume() {
         if (state != EngineState.PAUSED) return
         state = EngineState.RUNNING
-        status = "Monitoring - no advertisement"
+        status = if (isAutoGuardMode) "Ad Guard watching" else "Monitoring - no advertisement"
         RuntimeState.updateDiagnostics {
             it.copy(
                 autoSkipStatus = AutoSkipStatus.SCANNING,
@@ -216,9 +270,12 @@ object Engine {
     fun stop() {
         if (state == EngineState.STOPPED) return
         state = EngineState.STOPPED
+        isAutoGuardMode = false
+        RuntimeState.setAdGuardWatching(false)
         job?.cancel()
         job = null
         session = null
+        val shouldResumeClick = RuntimeState.pausedForAd.value
         RuntimeState.setAdDetectedActive(false)
         status = "Stopped"
         RuntimeState.updateDiagnostics {
@@ -232,6 +289,11 @@ object Engine {
         }
         DebugLog.add("STOP")
         notifyChanged()
+        if (shouldResumeClick) {
+            scope.launch {
+                runCatching { com.aiautoclicker.AiAutoClickerApp.instance.automationEngine.resumeAfterAd() }
+            }
+        }
     }
 
     // ---------- loop ----------
@@ -439,12 +501,25 @@ object Engine {
                 adsDetected++
                 hotUntil = now + 4500L
                 RuntimeState.setAdDetectedActive(true)
-                DebugLog.add("AD DETECTED score=${"%.2f".format(ad)} (${adResult.reasons.joinToString()})")
+                if (settings.autoSwitchOnAd) {
+                    scope.launch {
+                        runCatching { com.aiautoclicker.AiAutoClickerApp.instance.automationEngine.pauseForAd() }
+                    }
+                    DebugLog.add("AD DETECTED score=${"%.2f".format(ad)} — pausing Auto Clicker (${adResult.reasons.joinToString()})")
+                } else {
+                    DebugLog.add("AD DETECTED score=${"%.2f".format(ad)} (${adResult.reasons.joinToString()})")
+                }
                 notifyChanged()
             } else {
                 RuntimeState.setAdDetectedActive(false)
                 if (ad >= 0.25f) hotUntil = max(hotUntil, now + 3000L)
-                setStatus(if (ad >= 0.25f) "Possible ad - watching" else "Monitoring - no advertisement")
+                setStatus(
+                    when {
+                        ad >= 0.25f -> "Possible ad - watching"
+                        isAutoGuardMode -> "Ad Guard watching"
+                        else -> "Monitoring - no advertisement"
+                    }
+                )
                 return if (hotUntil > now) Prefs.activeMs else 1000L
             }
         } else {
@@ -621,26 +696,32 @@ object Engine {
     private fun finishSession(s: Session) {
         if (s.taps > 0) {
             dismissed++
-            DebugLog.add("Ad dismissed after ${s.taps} tap(s): normal app content is back")
-            setStatus("Ad dismissed - monitoring", AutoSkipStatus.SCANNING)
+            DebugLog.add("Ad dismissed after ${s.taps} tap(s): resuming Auto Clicker / normal monitoring")
+            setStatus(if (isAutoGuardMode) "Ad closed — Auto Clicker resumed" else "Ad dismissed - monitoring", AutoSkipStatus.SCANNING)
         } else {
             DebugLog.add("Ad is no longer visible (no tap was needed)")
-            setStatus("Monitoring - no advertisement", AutoSkipStatus.SCANNING)
+            setStatus(if (isAutoGuardMode) "Ad Guard watching" else "Monitoring - no advertisement", AutoSkipStatus.SCANNING)
         }
         session = null
         RuntimeState.setAdDetectedActive(false)
         history.clear()
         hotUntil = 0L
         notifyChanged()
+        scope.launch {
+            runCatching { com.aiautoclicker.AiAutoClickerApp.instance.automationEngine.resumeAfterAd() }
+        }
     }
 
     private fun abortSession(reason: String, now: Long) {
-        DebugLog.add("Ad session ended: $reason. Pausing detection for 10s")
+        DebugLog.add("Ad session ended: $reason. Pausing ad detection for 10s & resuming Auto Clicker")
         session = null
         RuntimeState.setAdDetectedActive(false)
         history.clear()
         cooldownUntil = now + 10_000L
-        setStatus("Ad could not be dismissed - monitoring", AutoSkipStatus.SCANNING)
+        setStatus("Ad could not be dismissed - watching", AutoSkipStatus.SCANNING)
+        scope.launch {
+            runCatching { com.aiautoclicker.AiAutoClickerApp.instance.automationEngine.resumeAfterAd() }
+        }
     }
 
     // ---------- logging helpers ----------

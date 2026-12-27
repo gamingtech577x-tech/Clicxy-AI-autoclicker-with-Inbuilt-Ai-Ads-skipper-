@@ -40,17 +40,22 @@ class AppRepository(context: Context) {
             toolbarLayout = rawLayout ?: ToolbarLayout.TWO_COLUMN,
             toolbarOrder = cleanOrder
         )
-        return if (parsed.settingsSchemaVersion < 2) {
-            base.copy(
+        var migrated = base
+        if (parsed.settingsSchemaVersion < 2) {
+            migrated = migrated.copy(
                 showAdMonitor = true,
                 adMonitorExpanded = true,
                 adMonitorX = -1,
-                adMonitorY = -1,
-                settingsSchemaVersion = 2
+                adMonitorY = -1
             )
-        } else {
-            base
         }
+        if (parsed.settingsSchemaVersion < 3) {
+            migrated = migrated.copy(
+                autoSwitchOnAd = true,
+                settingsSchemaVersion = 3
+            )
+        }
+        return migrated
     }
 
     @Synchronized

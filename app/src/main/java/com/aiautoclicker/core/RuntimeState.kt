@@ -59,8 +59,22 @@ object RuntimeState {
     private val _adDetectedActive = MutableStateFlow(false)
     val adDetectedActive: StateFlow<Boolean> = _adDetectedActive.asStateFlow()
 
+    private val _pausedForAd = MutableStateFlow(false)
+    val pausedForAd: StateFlow<Boolean> = _pausedForAd.asStateFlow()
+
+    private val _adGuardWatching = MutableStateFlow(false)
+    val adGuardWatching: StateFlow<Boolean> = _adGuardWatching.asStateFlow()
+
     fun setAdDetectedActive(active: Boolean) {
         _adDetectedActive.value = active
+    }
+
+    fun setPausedForAd(paused: Boolean) {
+        _pausedForAd.value = paused
+    }
+
+    fun setAdGuardWatching(watching: Boolean) {
+        _adGuardWatching.value = watching
     }
 
     /**

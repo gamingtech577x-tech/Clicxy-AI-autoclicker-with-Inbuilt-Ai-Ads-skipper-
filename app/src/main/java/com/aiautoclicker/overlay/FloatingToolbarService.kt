@@ -194,7 +194,19 @@ class FloatingToolbarService : Service() {
     private fun observeRuntimeState() {
         serviceScope.launch {
             RuntimeState.automationState.collectLatest { state ->
-                updatePlayPauseUi(state)
+                updatePlayPauseUi(state, RuntimeState.pausedForAd.value)
+            }
+        }
+        serviceScope.launch {
+            RuntimeState.pausedForAd.collectLatest { adPaused ->
+                updatePlayPauseUi(RuntimeState.automationState.value, adPaused)
+                refreshAdMonitorUi()
+            }
+        }
+        serviceScope.launch {
+            RuntimeState.adGuardWatching.collectLatest { _ ->
+                updateSkipUi(RuntimeState.settings.value.autoSkipEnabled, RuntimeState.adDetectedActive.value)
+                refreshAdMonitorUi()
             }
         }
         serviceScope.launch {
@@ -566,17 +578,23 @@ class FloatingToolbarService : Service() {
         val eng = com.adskipper.universal.Engine
         val st = eng.state
         val adActive = RuntimeState.adDetectedActive.value
+        val adPausedClick = RuntimeState.pausedForAd.value
+        val guardWatching = RuntimeState.adGuardWatching.value
         val testOn = com.adskipper.universal.Prefs.testMode
 
         val dotColor = when {
-            st == com.adskipper.universal.EngineState.RUNNING && adActive -> "#F3CE6B" // Gold: active ad
-            st == com.adskipper.universal.EngineState.RUNNING -> "#22C55E"             // Emerald: monitoring
+            st == com.adskipper.universal.EngineState.RUNNING && adActive -> "#F3CE6B" // Gold: active ad (auto-clicker paused)
+            st == com.adskipper.universal.EngineState.RUNNING -> "#22C55E"             // Emerald: watching / monitoring
             st == com.adskipper.universal.EngineState.PAUSED -> "#F5B041"              // Amber: paused
             else -> "#6F6A60"                                                          // Muted: stopped
         }
         adMonitorDot?.setTextColor(Color.parseColor(dotColor))
         adMonitorTestBadge?.visibility = if (testOn) View.VISIBLE else View.GONE
-        adMonitorStatus?.text = eng.status
+        adMonitorStatus?.text = when {
+            adPausedClick && adActive -> "AD ACTIVE (Auto Clicker paused) • ${eng.status}"
+            guardWatching && st == com.adskipper.universal.EngineState.RUNNING -> "GUARD • ${eng.status}"
+            else -> eng.status
+        }
         adMonitorStats?.text = "Ads ${eng.adsDetected} • Taps ${eng.taps} • Closed ${eng.dismissed} • Scans ${eng.scans}"
 
         val isRunning = st != com.adskipper.universal.EngineState.STOPPED
@@ -1210,7 +1228,7 @@ class FloatingToolbarService : Service() {
     private fun handlePlayPauseClicked() {
         val engine = AiAutoClickerApp.instance.automationEngine
         val state = RuntimeState.automationState.value
-        if (state == AutomationState.RUNNING) {
+        if (state == AutomationState.RUNNING || RuntimeState.pausedForAd.value) {
             engine.pause()
             return
         }
@@ -1222,6 +1240,7 @@ class FloatingToolbarService : Service() {
 
         val settings = RuntimeState.settings.value
         val needsCapture = settings.activeMode == AutomationMode.OCR_MATCH ||
+            settings.autoSwitchOnAd ||
             (settings.activeMode == AutomationMode.MACRO && hasEnabledOcrAction())
 
         if (needsCapture && !RuntimeState.screenCaptureActive.value) {
@@ -1258,30 +1277,40 @@ class FloatingToolbarService : Service() {
         }
     }
 
-    private fun updatePlayPauseUi(state: AutomationState) {
+    private fun updatePlayPauseUi(state: AutomationState, pausedForAd: Boolean = false) {
         val icon = playPauseIcon ?: return
         val label = playPauseLabel ?: return
-        if (state == AutomationState.RUNNING) {
-            icon.setImageResource(R.drawable.ic_pause)
-            icon.imageTintList = ColorStateList.valueOf(Color.parseColor("#F59E0B"))
-            label.text = getString(R.string.tb_pause)
-        } else {
-            icon.setImageResource(R.drawable.ic_play)
-            icon.imageTintList = ColorStateList.valueOf(Color.parseColor("#D4AF37"))
-            label.text = getString(R.string.tb_play)
+        when {
+            pausedForAd -> {
+                icon.setImageResource(R.drawable.ic_pause)
+                icon.imageTintList = ColorStateList.valueOf(Color.parseColor("#F3CE6B"))
+                label.text = "Ad..."
+            }
+            state == AutomationState.RUNNING -> {
+                icon.setImageResource(R.drawable.ic_pause)
+                icon.imageTintList = ColorStateList.valueOf(Color.parseColor("#F59E0B"))
+                label.text = getString(R.string.tb_pause)
+            }
+            else -> {
+                icon.setImageResource(R.drawable.ic_play)
+                icon.imageTintList = ColorStateList.valueOf(Color.parseColor("#D4AF37"))
+                label.text = getString(R.string.tb_play)
+            }
         }
     }
 
     private fun updateSkipUi(enabled: Boolean, adActive: Boolean = false) {
         val icon = skipIcon ?: return
         val label = skipLabel ?: return
+        val guardOn = RuntimeState.adGuardWatching.value
         val color = when {
-            enabled && adActive -> "#F59E0B"
+            adActive -> "#F3CE6B"
             enabled -> "#22C55E"
+            guardOn -> "#D4AF37"
             else -> "#B0A899"
         }
         icon.imageTintList = ColorStateList.valueOf(Color.parseColor(color))
-        label.setTextColor(Color.parseColor(if (enabled) color else "#F8F5EC"))
+        label.setTextColor(Color.parseColor(if (enabled || guardOn || adActive) color else "#F8F5EC"))
     }
 
     private fun updateToolbarExclusionRect() {

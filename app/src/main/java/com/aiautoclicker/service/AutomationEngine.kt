@@ -53,6 +53,7 @@ class AutomationEngine(
     private var mainJob: Job? = null
     private var autoSkipJob: Job? = null
     private var pausedFromRunning = false
+    private var pausedForAd = false
     private var lastAutoSkipTapAtMs = 0L
 
     private val templateCache = LinkedHashMap<String, PixelFrame>()
@@ -73,8 +74,28 @@ class AutomationEngine(
             return
         }
 
+        // If an ad is actively on screen right now and auto-switch is enabled, queue Auto Clicker
+        // instead of fighting Ad Skipper or tapping inside the ad!
+        if (settings.autoSwitchOnAd &&
+            (com.adskipper.universal.Engine.isAdSessionActive() || RuntimeState.adDetectedActive.value)
+        ) {
+            pausedForAd = true
+            pausedFromRunning = true
+            RuntimeState.setPausedForAd(true)
+            RuntimeState.setAutomationState(AutomationState.PAUSED)
+            RuntimeState.updateDiagnostics {
+                it.copy(
+                    lastAction = "Waiting for ad",
+                    statusMessage = "Ad active — will auto-start when ad closes"
+                )
+            }
+            return
+        }
+
         val resume = currentState == AutomationState.PAUSED && pausedFromRunning
         val gen = RuntimeState.bumpGeneration()
+        pausedForAd = false
+        RuntimeState.setPausedForAd(false)
         RuntimeState.setAutomationState(AutomationState.RUNNING)
         pausedFromRunning = false
 
@@ -97,12 +118,64 @@ class AutomationEngine(
                 RuntimeState.setAutomationState(AutomationState.STOPPED)
             }
         }
+
+        // Start passive Ad Guard watching automatically so ads trigger instant switch-over
+        if (settings.autoSwitchOnAd || settings.autoSkipEnabled) {
+            scope.launch { com.adskipper.universal.Engine.startGuardWatch() }
+        }
+    }
+
+    /**
+     * Called automatically by [com.adskipper.universal.Engine] the moment an ad is detected.
+     * Immediately halts Auto Clicker (cancels in-flight jobs & bumps generation token) while
+     * remembering its exact macro/OCR position so [resumeAfterAd] restores it once closed.
+     */
+    @Synchronized
+    fun pauseForAd() {
+        if (RuntimeState.automationState.value != AutomationState.RUNNING) return
+        pausedForAd = true
+        pausedFromRunning = true
+        RuntimeState.setPausedForAd(true)
+        RuntimeState.setAutomationState(AutomationState.PAUSED)
+        mainJob?.cancel()
+        mainJob = null
+        RuntimeState.clearHighlights()
+        RuntimeState.updateDiagnostics {
+            it.copy(
+                lastAction = "Paused for ad",
+                statusMessage = "Ad detected — Auto Clicker paused, Ad Skipper active"
+            )
+        }
+    }
+
+    /**
+     * Called automatically by [com.adskipper.universal.Engine] once the ad closes/dismisses.
+     * Resumes Auto Clicker ONLY if it was paused automatically by [pauseForAd] (never overrides
+     * a manual Pause or Stop by the user).
+     */
+    @Synchronized
+    fun resumeAfterAd() {
+        if (!pausedForAd) return
+        pausedForAd = false
+        RuntimeState.setPausedForAd(false)
+        if (RuntimeState.automationState.value != AutomationState.PAUSED) return
+        startOrResume()
+        RuntimeState.updateDiagnostics {
+            it.copy(
+                lastAction = "Auto-resumed",
+                statusMessage = "Ad closed — Auto Clicker resumed"
+            )
+        }
     }
 
     @Synchronized
     fun pause() {
-        if (RuntimeState.automationState.value != AutomationState.RUNNING) return
+        val wasRunning = RuntimeState.automationState.value == AutomationState.RUNNING
+        val wasPausedForAd = pausedForAd
+        if (!wasRunning && !wasPausedForAd) return
+        pausedForAd = false
         pausedFromRunning = true
+        RuntimeState.setPausedForAd(false)
         RuntimeState.setAutomationState(AutomationState.PAUSED)
         mainJob?.cancel()
         mainJob = null
@@ -113,17 +186,26 @@ class AutomationEngine(
                 statusMessage = "Paused — pending taps cancelled"
             )
         }
+        if (!RuntimeState.settings.value.autoSkipEnabled) {
+            scope.launch { com.adskipper.universal.Engine.stopGuardWatch() }
+        }
     }
 
     @Synchronized
     fun stop(releaseCapture: Boolean = true) {
+        pausedForAd = false
         pausedFromRunning = false
+        RuntimeState.setPausedForAd(false)
         RuntimeState.setAutomationState(AutomationState.STOPPED)
         mainJob?.cancel()
         mainJob = null
         macroRunner.reset()
         RuntimeState.clearHighlights()
-        if (releaseCapture && !RuntimeState.settings.value.autoSkipEnabled) {
+        val keepSkipper = RuntimeState.settings.value.autoSkipEnabled
+        if (!keepSkipper) {
+            scope.launch { com.adskipper.universal.Engine.stopGuardWatch() }
+        }
+        if (releaseCapture && !keepSkipper) {
             ScreenCaptureService.stop(context)
         }
         RuntimeState.updateDiagnostics {
@@ -142,7 +224,7 @@ class AutomationEngine(
             stopAutoSkip()
             return
         }
-        com.adskipper.universal.Engine.start()
+        scope.launch { com.adskipper.universal.Engine.start() }
     }
 
     @Synchronized
@@ -153,7 +235,13 @@ class AutomationEngine(
         stabilityGuard.reset()
         invalidateTemplateCache()
         lastAutoSkipTapAtMs = 0L
-        com.adskipper.universal.Engine.stop()
+        val resumeClick = pausedForAd
+        scope.launch {
+            com.adskipper.universal.Engine.stop()
+            if (resumeClick) {
+                resumeAfterAd()
+            }
+        }
         if (RuntimeState.automationState.value != AutomationState.RUNNING) {
             RuntimeState.clearHighlights()
         }
@@ -216,7 +304,7 @@ class AutomationEngine(
                 continue
             }
 
-            val cap = captureSvc.captureFrameInfo(hideOverlaysTemporarily = true)
+            val cap = captureSvc.captureFrameInfo(hideOverlaysTemporarily = false)
             if (cap == null) {
                 RuntimeState.updateDiagnostics {
                     it.copy(
@@ -486,7 +574,7 @@ class AutomationEngine(
                     }
                     return false
                 }
-                val cap = captureSvc.captureFrameInfo(hideOverlaysTemporarily = true) ?: return false
+                val cap = captureSvc.captureFrameInfo(hideOverlaysTemporarily = false) ?: return false
                 return try {
                     if (isProtectedOrBlankFrame(cap.bitmap)) return false
                     val full = ocrEngine.recognizeFull(cap.bitmap, scaleX = cap.scaleX, scaleY = cap.scaleY)

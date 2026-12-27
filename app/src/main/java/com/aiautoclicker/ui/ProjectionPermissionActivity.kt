@@ -59,6 +59,22 @@ class ProjectionPermissionActivity : AppCompatActivity() {
         startAutoSkipOnGrant = intent.getBooleanExtra(EXTRA_START_AUTOSKIP, false)
         openCropAfterCapture = intent.getBooleanExtra(EXTRA_NOTIFY_READY, false)
 
+        // Never launch a second MediaProjection session when one is already active —
+        // Android revokes the existing projection, which used to kill the other service!
+        if (ScreenCaptureService.instance != null && com.aiautoclicker.core.RuntimeState.screenCaptureActive.value) {
+            if (startAutomationOnGrant) {
+                AiAutoClickerApp.instance.automationEngine.startOrResume()
+            }
+            if (startAutoSkipOnGrant) {
+                AiAutoClickerApp.instance.automationEngine.startAutoSkipIfEnabled()
+            }
+            if (openCropAfterCapture) {
+                Toast.makeText(this, "Capture already active!", Toast.LENGTH_SHORT).show()
+            }
+            finish()
+            return
+        }
+
         val mgr = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         projectionLauncher.launch(mgr.createScreenCaptureIntent())
     }

@@ -145,6 +145,17 @@ class AutoSkipActivity : AppCompatActivity() {
             RuntimeState.setSettings(repo.updateSettings { it.copy(showAdMonitor = checked) })
         }
 
+        binding.swAutoSwitchOnAd.isChecked = s.autoSwitchOnAd
+        binding.swAutoSwitchOnAd.setOnCheckedChangeListener { _, checked ->
+            val updated = repo.updateSettings { it.copy(autoSwitchOnAd = checked) }
+            RuntimeState.setSettings(updated)
+            if (checked && RuntimeState.automationState.value == com.aiautoclicker.core.AutomationState.RUNNING) {
+                Engine.startGuardWatch()
+            } else if (!checked && !updated.autoSkipEnabled) {
+                Engine.stopGuardWatch()
+            }
+        }
+
         bindSeek(
             binding.sbSkipThr, binding.tvSkipThrLabel, 40,
             { Prefs.threshold }, { Prefs.threshold = it },
