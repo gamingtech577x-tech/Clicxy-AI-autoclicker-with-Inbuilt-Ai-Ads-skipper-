@@ -33,7 +33,9 @@ data class AiClickTarget(
     val normX: Float?,
     val normY: Float?,
     val label: String,
-    val reason: String
+    val reason: String,
+    val reusable: Boolean = false,
+    val matchText: String = ""
 ) {
     fun toPixelPoint(screenW: Int, screenH: Int): Pair<Int, Int>? {
         if (!found) return null
@@ -66,7 +68,7 @@ class AiRateLimiter {
             val sec = ((backoffUntilMs - nowMs) / 1000L).coerceAtLeast(1L)
             return "Rate-limit cooldown (${sec}s)"
         }
-        val minGapMs = minCooldownSec.coerceIn(2, 60) * 1000L
+        val minGapMs = minCooldownSec.coerceIn(1, 60) * 1000L
         if (lastCallAtMs > 0L && nowMs - lastCallAtMs < minGapMs) {
             return "Cooldown"
         }
@@ -153,13 +155,17 @@ object GeminiResponseParser {
         val reason = map.str("reason").ifBlank {
             if (valid) "Located target" else "Target not visible"
         }.take(120)
+        val reusable = (map.bool("reusable") ?: false) && valid
+        val matchText = map.str("match_text").take(40)
         return AiClickTarget(
             found = valid,
             confidence = conf,
             normX = if (valid) normX else null,
             normY = if (valid) normY else null,
             label = label,
-            reason = reason
+            reason = reason,
+            reusable = reusable && matchText.isNotBlank(),
+            matchText = if (reusable) matchText else ""
         )
     }
 

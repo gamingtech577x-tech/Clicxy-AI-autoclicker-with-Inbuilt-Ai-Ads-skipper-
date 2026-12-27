@@ -46,6 +46,10 @@ class AdAccessibilityService(private val delegate: AccessibilityService) {
         }
     }
 
+    fun performBack(): Boolean = runCatching {
+        delegate.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+    }.getOrDefault(false)
+
     companion object {
         @Volatile var instance: AdAccessibilityService? = null
         @Volatile var lastPkg: String = ""

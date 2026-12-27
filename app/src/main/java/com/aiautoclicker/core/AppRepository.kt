@@ -48,7 +48,7 @@ class AppRepository(context: Context) {
             runMode = rawRunMode ?: AppRunMode.BOTH_AUTO,
             activeMode = rawActiveMode ?: AutomationMode.OCR_MATCH,
             aiModelId = rawModel,
-            aiMinCooldownSec = parsed.aiMinCooldownSec.coerceIn(2, 60),
+            aiMinCooldownSec = parsed.aiMinCooldownSec.coerceIn(1, 60),
             aiDailyCallLimit = parsed.aiDailyCallLimit.coerceIn(20, 2000),
             aiSmartClickPrompt = rawPrompt
         )
@@ -77,9 +77,15 @@ class AppRepository(context: Context) {
                 aiEnabled = false,
                 aiVerifyAds = true,
                 aiModelId = rawModel,
-                aiMinCooldownSec = 4,
+                aiMinCooldownSec = 2,
                 aiDailyCallLimit = 250,
                 settingsSchemaVersion = 5
+            )
+        }
+        if (parsed.settingsSchemaVersion < 6) {
+            migrated = migrated.copy(
+                aiMinCooldownSec = migrated.aiMinCooldownSec.coerceAtMost(2).coerceAtLeast(1),
+                settingsSchemaVersion = 6
             )
         }
         return migrated

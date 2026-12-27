@@ -1302,11 +1302,14 @@ class AutomationEngine(
         val keyStore = app.aiKeyStore
         val limiter = app.aiRateLimiter
         var lastAiSig: IntArray? = null
+        var lastGoalUsed = ""
+        var cachedReusableText = ""
+        var cachedMissCount = 0
 
         RuntimeState.updateDiagnostics {
             it.copy(
                 lastAction = "AI Smart Click",
-                statusMessage = "AI Smart Click active — waiting for screen change",
+                statusMessage = "AI Smart Click ready (fast mode)",
                 source = "AI"
             )
         }
@@ -1314,7 +1317,7 @@ class AutomationEngine(
         while (RuntimeState.canExecuteTap(generation) && scope.isActive) {
             val s = RuntimeState.settings.value
             if (s.runMode == com.aiautoclicker.core.AppRunMode.BOTH_AUTO && RuntimeState.adDetectedActive.value) {
-                delay(400L)
+                delay(280L)
                 continue
             }
             if (!s.aiEnabled || !keyStore.hasApiKey()) {
@@ -1326,7 +1329,7 @@ class AutomationEngine(
                         source = "AI"
                     )
                 }
-                delay(1200L)
+                delay(900L)
                 continue
             }
             val goal = s.aiSmartClickPrompt.trim()
@@ -1338,8 +1341,14 @@ class AutomationEngine(
                         source = "AI"
                     )
                 }
-                delay(1200L)
+                delay(900L)
                 continue
+            }
+            if (goal != lastGoalUsed) {
+                lastGoalUsed = goal
+                cachedReusableText = ""
+                cachedMissCount = 0
+                lastAiSig = null
             }
             val captureSvc = ScreenCaptureService.instance
             if (captureSvc == null || !RuntimeState.screenCaptureActive.value) {
@@ -1350,34 +1359,89 @@ class AutomationEngine(
                         source = "AI"
                     )
                 }
-                delay(800L)
+                delay(600L)
                 continue
             }
             val cap = captureSvc.captureFrameInfo(hideOverlaysTemporarily = false)
             if (cap == null) {
-                delay(800L)
+                delay(350L)
                 continue
             }
             try {
                 if (isProtectedOrBlankFrame(cap.bitmap)) {
-                    delay(800L)
+                    delay(450L)
                     continue
                 }
                 val sig = computeSmallSignature(cap.bitmap)
-                val sameScreen = lastAiSig?.let { signatureDiff(sig, it) < 4.0f } == true
+                val sameScreen = lastAiSig?.let { signatureDiff(sig, it) < 3.0f } == true
                 if (sameScreen) {
-                    delay(700L)
+                    delay(220L)
                     continue
                 }
+
+                // FAST PATH: If Gemini previously identified a static reusable button label (e.g. "Next", "Claim"),
+                // locate and tap it locally via on-device OCR in ~100ms with ZERO network delay & ZERO API calls!
+                if (cachedReusableText.isNotBlank() && cachedMissCount < 2) {
+                    val full = ocrEngine.recognizeFull(cap.bitmap, scaleX = cap.scaleX, scaleY = cap.scaleY)
+                    if (!RuntimeState.canExecuteTap(generation)) return
+                    val match = TextMatcher.findMatch(
+                        targetText = cachedReusableText,
+                        screenElements = full.elements,
+                        excludedRects = RuntimeState.overlayExclusionRects.value,
+                        thresholdPercent = 82
+                    )
+                    if (match is TextMatchResult.Matched) {
+                        val cx = match.candidate.bounds.centerX()
+                        val cy = match.candidate.bounds.centerY()
+                        cachedMissCount = 0
+                        lastAiSig = sig
+                        RuntimeState.setHighlights(
+                            listOf(HighlightBox(match.candidate.bounds, if (s.ocrTestMode) "TEST FAST: $cachedReusableText" else "⚡ $cachedReusableText", s.ocrTestMode))
+                        )
+                        if (s.ocrTestMode) {
+                            RuntimeState.setAiStatusSummary("⚡ Fast match '$cachedReusableText' (0 AI call)")
+                        } else {
+                            val tapped = AutoClickerAccessibilityService.instance?.performTap(
+                                x = cx.toFloat(),
+                                y = cy.toFloat(),
+                                durationMs = s.tapDurationMs,
+                                expectedGeneration = generation
+                            ) == true
+                            RuntimeState.setAiStatusSummary(if (tapped) "⚡ Fast tap '$cachedReusableText'" else "Tap cancelled")
+                            RuntimeState.updateDiagnostics {
+                                it.copy(
+                                    targetText = goal,
+                                    candidateText = match.candidate.text,
+                                    similarity = match.candidate.similarity,
+                                    tapX = cx,
+                                    tapY = cy,
+                                    isTestMode = false,
+                                    lastAction = if (tapped) "AI-Fast tap ($cx, $cy)" else "Tap cancelled",
+                                    statusMessage = "Instant cached tap (0 AI delay)",
+                                    timestamp = System.currentTimeMillis(),
+                                    source = "AI-FAST"
+                                )
+                            }
+                        }
+                        delay(280L)
+                        continue
+                    } else {
+                        cachedMissCount++
+                        if (cachedMissCount >= 2) {
+                            cachedReusableText = ""
+                        }
+                    }
+                }
+
                 val wallNow = System.currentTimeMillis()
                 val gate = limiter.canCall(wallNow, s.aiMinCooldownSec, keyStore.getCallsToday(), s.aiDailyCallLimit)
                 if (gate != null) {
                     RuntimeState.setAiStatusSummary("AI waiting: $gate")
-                    delay(if (gate == "Cooldown") 600L else 1500L)
+                    delay(if (gate == "Cooldown") 200L else 1200L)
                     continue
                 }
 
-                RuntimeState.setAiStatusSummary("AI analyzing screen...")
+                RuntimeState.setAiStatusSummary("AI scanning...")
                 val res = com.aiautoclicker.ai.GeminiVisionClient.findSmartClickTarget(
                     bitmap = cap.bitmap,
                     userGoal = goal,
@@ -1392,6 +1456,10 @@ class AutomationEngine(
                         keyStore.recordCall()
                         limiter.markCalled(wallNow)
                         lastAiSig = sig
+                        if (t.reusable && t.matchText.isNotBlank()) {
+                            cachedReusableText = t.matchText
+                            cachedMissCount = 0
+                        }
                         val pt = t.toPixelPoint(cap.realWidth, cap.realHeight)
                         if (t.found && pt != null) {
                             val (tx, ty) = pt
@@ -1430,7 +1498,10 @@ class AutomationEngine(
                                     durationMs = s.tapDurationMs,
                                     expectedGeneration = generation
                                 ) == true
-                                RuntimeState.setAiStatusSummary(if (tapped) "AI tapped '${t.label}'" else "AI tap cancelled")
+                                RuntimeState.setAiStatusSummary(
+                                    if (tapped) (if (t.reusable) "AI tapped '${t.label}' (cached ⚡)" else "AI tapped '${t.label}'")
+                                    else "AI tap cancelled"
+                                )
                                 RuntimeState.updateDiagnostics {
                                     it.copy(
                                         targetText = goal,
@@ -1467,14 +1538,15 @@ class AutomationEngine(
                     is com.aiautoclicker.ai.AiCallResult.RateLimited -> {
                         limiter.markRateLimited(wallNow, res.retryAfterMs)
                         RuntimeState.setAiStatusSummary("AI 429 — paused 60s")
-                        delay(2000L)
+                        delay(1500L)
                     }
                     is com.aiautoclicker.ai.AiCallResult.Error -> {
                         RuntimeState.setAiStatusSummary("AI err: ${res.message.take(36)}")
-                        delay(1500L)
+                        delay(900L)
                     }
                 }
-                delay(s.aiMinCooldownSec.coerceAtLeast(2) * 1000L)
+                // Short settle so the next screen transition is acted upon immediately!
+                delay(280L)
             } finally {
                 cap.bitmap.recycle()
             }

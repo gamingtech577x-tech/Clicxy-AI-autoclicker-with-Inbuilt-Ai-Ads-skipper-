@@ -3,16 +3,16 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/bg_charcoal"
+    android:background="@drawable/bg_app_gradient"
     android:orientation="vertical">
 
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="52dp"
-        android:background="@color/bg_surface"
+        android:layout_height="54dp"
+        android:background="@drawable/bg_card_header"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="8dp">
+        android:paddingHorizontal="10dp">
 
         <ImageButton
             android:id="@+id/btnBack"
@@ -20,7 +20,7 @@
             android:layout_height="38dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:src="@drawable/ic_back"
-            app:tint="@color/text_primary"
+            app:tint="@color/gold_bright"
             android:contentDescription="Back" />
 
         <TextView
@@ -29,9 +29,11 @@
             android:layout_weight="1"
             android:layout_marginStart="6dp"
             android:text="@string/auto_skip_title"
-            android:textColor="@color/text_primary"
-            android:textSize="16sp"
-            android:textStyle="bold" />
+            android:textColor="@color/gold_bright"
+            android:textSize="17sp"
+            android:textStyle="bold"
+            android:shadowColor="#88F3CE6B"
+            android:shadowRadius="12" />
     </LinearLayout>
 
     <ScrollView

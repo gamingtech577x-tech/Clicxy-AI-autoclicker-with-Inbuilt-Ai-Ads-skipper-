@@ -24,10 +24,10 @@ import kotlin.math.roundToInt
 object GeminiVisionClient {
 
     private const val BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models"
-    private const val MAX_IMAGE_DIM = 640
-    private const val JPEG_QUALITY = 70
-    private const val CONNECT_TIMEOUT_MS = 6000
-    private const val READ_TIMEOUT_MS = 10000
+    private const val MAX_IMAGE_DIM = 512
+    private const val JPEG_QUALITY = 62
+    private const val CONNECT_TIMEOUT_MS = 4500
+    private const val READ_TIMEOUT_MS = 8500
 
     private val AD_JUDGE_PROMPT = """
         You are an expert Android screen analyst inside an Ad Skipper app.
@@ -82,15 +82,16 @@ object GeminiVisionClient {
             return@withContext AiCallResult.Error("Enter an AI click goal first")
         }
         val prompt = """
-            You are an Android UI assistant inside an Auto Clicker app.
+            You are a fast Android UI assistant inside an Auto Clicker app.
             User goal: "$cleanedGoal"
 
-            Look at this screenshot and locate the single best clickable button/element that matches the user's goal.
+            Locate the single best clickable button/element matching the goal right now.
             Do NOT tap payment/purchase/password/uninstall buttons or Cliski's own floating toolbar/AD MONITOR overlay.
             Return coordinates on a 0..1000 normalized grid (x=0 left..1000 right, y=0 top..1000 bottom).
+            If the button has a STATIC repeating text label (like "Next", "Claim", "Continue", "OK", "Submit" — NOT a changing number/quiz answer!), set reusable=true and put its exact visible text in match_text so the app can click it instantly offline next time.
 
             Respond with ONLY compact JSON:
-            {"found":true|false,"confidence":0.0-1.0,"x":0-1000|null,"y":0-1000|null,"label":"short button text","reason":"short 4-10 word reason"}
+            {"found":true|false,"confidence":0.0-1.0,"x":0-1000|null,"y":0-1000|null,"label":"short button text","reusable":true|false,"match_text":"","reason":"short 3-8 word reason"}
         """.trimIndent()
         val jpegB64 = encodeScaledJpegBase64(bitmap)
             ?: return@withContext AiCallResult.Error("Failed to encode screenshot")

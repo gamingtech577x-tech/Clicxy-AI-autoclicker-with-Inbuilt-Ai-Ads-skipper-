@@ -37,6 +37,7 @@ import com.aiautoclicker.overlay.SelectionOverlayService
 import com.aiautoclicker.service.AutoClickerAccessibilityService
 import com.aiautoclicker.service.ScreenCaptureService
 import com.aiautoclicker.util.DisplayHelper
+import com.aiautoclicker.util.UiEffects
 import com.aiautoclicker.util.applySystemBarInsets
 import com.google.android.material.materialswitch.MaterialSwitch
 import kotlinx.coroutines.flow.collectLatest
@@ -45,6 +46,7 @@ import kotlinx.coroutines.launch
 class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
+    private var pillPulse: android.animation.AnimatorSet? = null
 
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -77,6 +79,27 @@ class MainActivity : AppCompatActivity() {
         requestNotificationPermissionIfNeeded()
         bindClicks()
         observeState()
+
+        // Smooth staggered entrance, glowing status pulse, and tactile press feedback
+        UiEffects.enableSmoothLayout(binding.mainContent)
+        UiEffects.animateEntrance(
+            binding.cardHeader,
+            binding.cardPermissions,
+            binding.cardControls,
+            binding.cardModes,
+            binding.cardUtilities,
+            binding.cardAreas,
+            binding.cardDiagnostics
+        )
+        pillPulse = UiEffects.startPulseGlow(binding.tvStatePill)
+        UiEffects.attachPressScale(
+            binding.btnEnableMenu,
+            binding.btnDisableMenu,
+            binding.btnSelectArea,
+            binding.btnMacroSettings,
+            binding.btnAutoSkip,
+            binding.btnSettings
+        )
     }
 
     override fun onResume() {
@@ -90,6 +113,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        pillPulse?.cancel()
+        pillPulse = null
         runCatching { unregisterReceiver(exitReceiver) }
         super.onDestroy()
     }
@@ -177,6 +202,12 @@ class MainActivity : AppCompatActivity() {
 
         binding.btnBatteryKeepAlive.setOnClickListener {
             requestBatteryOptimizationExemption()
+        }
+
+        binding.headerDiagToggle.setOnClickListener {
+            val expand = binding.bodyDiagnostics.visibility != View.VISIBLE
+            binding.bodyDiagnostics.visibility = if (expand) View.VISIBLE else View.GONE
+            binding.tvDiagChevron.text = if (expand) "▾" else "▸"
         }
     }
 
@@ -443,15 +474,15 @@ class MainActivity : AppCompatActivity() {
         val enabledInSettings = AutoClickerAccessibilityService.isEnabledInSystemSettings(this)
         when {
             connected -> {
-                binding.tvAccessibilityStatus.text = getString(R.string.status_connected)
+                binding.tvAccessibilityStatus.text = "On"
                 binding.tvAccessibilityStatus.setTextColor(ContextCompat.getColor(this, R.color.status_ok))
             }
             enabledInSettings -> {
-                binding.tvAccessibilityStatus.text = "Enabled (binding)"
+                binding.tvAccessibilityStatus.text = "Binding"
                 binding.tvAccessibilityStatus.setTextColor(ContextCompat.getColor(this, R.color.status_warn))
             }
             else -> {
-                binding.tvAccessibilityStatus.text = getString(R.string.status_disconnected)
+                binding.tvAccessibilityStatus.text = "Off"
                 binding.tvAccessibilityStatus.setTextColor(ContextCompat.getColor(this, R.color.status_error))
             }
         }
@@ -459,9 +490,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun refreshPermissionCards() {
         val overlayGranted = Settings.canDrawOverlays(this)
-        binding.tvOverlayStatus.text = getString(
-            if (overlayGranted) R.string.status_granted else R.string.status_missing
-        )
+        binding.tvOverlayStatus.text = if (overlayGranted) "OK" else "Missing"
         binding.tvOverlayStatus.setTextColor(
             ContextCompat.getColor(this, if (overlayGranted) R.color.status_ok else R.color.status_warn)
         )
@@ -469,11 +498,7 @@ class MainActivity : AppCompatActivity() {
 
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
         val ignoring = pm.isIgnoringBatteryOptimizations(packageName)
-        binding.btnBatteryKeepAlive.text = if (ignoring) {
-            "Battery Optimization: Unrestricted (Good)"
-        } else {
-            "Disable Battery Optimization (Keep Accessibility On)"
-        }
+        binding.btnBatteryKeepAlive.text = if (ignoring) "Battery: OK" else "Battery Keep-Alive"
         binding.btnBatteryKeepAlive.setTextColor(
             ContextCompat.getColor(this, if (ignoring) R.color.status_ok else R.color.status_warn)
         )

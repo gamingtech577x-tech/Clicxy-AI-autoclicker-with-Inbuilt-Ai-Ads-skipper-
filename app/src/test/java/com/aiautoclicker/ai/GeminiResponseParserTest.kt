@@ -121,4 +121,20 @@ class GeminiResponseParserTest {
         assertEquals("tap", v.action)
         assertEquals(994 to 624, v.toPixelPoint(1080, 2400))
     }
+
+    @Test
+    fun parsesReusableFastTapHintAndSupports1sCooldown() {
+        val raw = """
+            {"found":true,"confidence":0.96,"x":500,"y":820,"label":"Claim","reusable":true,"match_text":"Claim","reason":"Static Claim button"}
+        """.trimIndent()
+        val t = GeminiResponseParser.parseClickTarget(raw)!!
+        assertTrue(t.found)
+        assertTrue(t.reusable)
+        assertEquals("Claim", t.matchText)
+
+        val rl = AiRateLimiter()
+        rl.markCalled(10_000L)
+        assertEquals("Cooldown", rl.canCall(10_500L, minCooldownSec = 1, callsToday = 1, dailyLimit = 250))
+        assertNull(rl.canCall(11_100L, minCooldownSec = 1, callsToday = 1, dailyLimit = 250))
+    }
 }

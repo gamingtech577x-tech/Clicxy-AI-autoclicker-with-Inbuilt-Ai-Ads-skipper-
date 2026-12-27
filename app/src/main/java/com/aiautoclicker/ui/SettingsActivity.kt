@@ -37,6 +37,7 @@ class SettingsActivity : AppCompatActivity() {
         binding.btnBack.setOnClickListener { finish() }
         bindFromCurrentSettings()
         bindListeners()
+        com.aiautoclicker.util.UiEffects.animateEntrance(binding.root, startDelayMs = 10L)
     }
 
     private fun bindFromCurrentSettings() {
@@ -75,9 +76,9 @@ class SettingsActivity : AppCompatActivity() {
         binding.swAiVerifyAds.isChecked = s.aiVerifyAds
         binding.etAiApiKey.setText(if (app.aiKeyStore.hasApiKey()) app.aiKeyStore.getApiKey() else "")
         binding.etAiModelId.setText(s.aiModelId.ifBlank { AppSettings.DEFAULT_AI_MODEL })
-        val cd = s.aiMinCooldownSec.coerceIn(2, 30)
-        binding.sbAiCooldown.progress = cd - 2
-        binding.tvAiCooldown.text = "Min cooldown between AI calls: $cd s"
+        val cd = s.aiMinCooldownSec.coerceIn(1, 30)
+        binding.sbAiCooldown.progress = cd - 1
+        binding.tvAiCooldown.text = "Min cooldown between AI calls: $cd s${if (cd == 1) " (fastest)" else ""}"
         val lim = s.aiDailyCallLimit.coerceIn(20, 1000)
         binding.sbAiDailyLimit.progress = ((lim - 20) / 10).coerceIn(0, 98)
         binding.tvAiDailyLimit.text = "Daily free-tier safety limit: $lim calls"
@@ -258,8 +259,8 @@ class SettingsActivity : AppCompatActivity() {
 
         binding.sbAiCooldown.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                val sec = 2 + progress
-                binding.tvAiCooldown.text = "Min cooldown between AI calls: $sec s"
+                val sec = 1 + progress
+                binding.tvAiCooldown.text = "Min cooldown between AI calls: $sec s${if (sec == 1) " (fastest)" else ""}"
                 if (fromUser) {
                     RuntimeState.setSettings(repo.updateSettings { it.copy(aiMinCooldownSec = sec) })
                 }

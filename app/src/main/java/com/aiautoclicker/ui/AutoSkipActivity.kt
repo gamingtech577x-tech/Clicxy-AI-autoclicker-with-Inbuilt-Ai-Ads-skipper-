@@ -73,6 +73,7 @@ class AutoSkipActivity : AppCompatActivity() {
         binding.btnBack.setOnClickListener { finish() }
         bindControls()
         observeState()
+        com.aiautoclicker.util.UiEffects.animateEntrance(binding.root, startDelayMs = 10L)
     }
 
     override fun onStart() {

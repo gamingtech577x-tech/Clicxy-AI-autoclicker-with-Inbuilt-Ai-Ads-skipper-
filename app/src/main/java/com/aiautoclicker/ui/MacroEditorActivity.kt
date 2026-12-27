@@ -92,6 +92,7 @@ class MacroEditorActivity : AppCompatActivity() {
 
         renderAll()
         updateMarkersButtonUi(RuntimeState.tapMarkersVisible.value)
+        com.aiautoclicker.util.UiEffects.animateEntrance(binding.root, startDelayMs = 10L)
     }
 
     private fun updateMarkersButtonUi(visible: Boolean) {

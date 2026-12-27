@@ -44,6 +44,12 @@ data class AccessibilityScanSnapshot(
 
 class AutoClickerAccessibilityService : AccessibilityService() {
 
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    @Volatile private var lastSourceAppPkg: String = ""
+    @Volatile private var lastSourceAppAtMs: Long = 0L
+    @Volatile private var lastPlayReturnAtMs: Long = 0L
+    @Volatile private var playReturnBurstCount: Int = 0
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
@@ -62,8 +68,64 @@ class AutoClickerAccessibilityService : AccessibilityService() {
             lastPkg = pkg
             lastClass = cls
             com.adskipper.universal.AdAccessibilityService.onWindowStateChanged(pkg, cls)
+
+            val now = android.os.SystemClock.elapsedRealtime()
+            val isLauncher = pkg.contains("launcher") || pkg.contains("trebuchet") || pkg.contains("home")
+            if (pkg != "com.android.vending" && !isLauncher) {
+                lastSourceAppPkg = pkg
+                lastSourceAppAtMs = now
+                if (now - lastPlayReturnAtMs > 10_000L) playReturnBurstCount = 0
+                return
+            }
+
+            if (pkg == "com.android.vending") {
+                val automationActive = RuntimeState.automationState.value == com.aiautoclicker.core.AutomationState.RUNNING ||
+                    RuntimeState.pausedForAd.value ||
+                    com.adskipper.universal.Engine.isRunningOrWatching()
+                val clsLower = cls.lowercase()
+                val looksLikeInlineOverlay = clsLower.contains("inline") || clsLower.contains("bottomsheet") || clsLower.contains("dialog")
+                val srcPkg = lastSourceAppPkg
+                val cameFromRecentApp = srcPkg.isNotEmpty() && (now - lastSourceAppAtMs <= 45_000L)
+                if (automationActive && cameFromRecentApp && !looksLikeInlineOverlay &&
+                    now - lastPlayReturnAtMs >= 1_400L && playReturnBurstCount < 3
+                ) {
+                    lastPlayReturnAtMs = now
+                    playReturnBurstCount++
+                    com.adskipper.universal.DebugLog.add("Play Store redirect detected from $srcPkg — returning automatically")
+                    RuntimeState.setAiStatusSummary("Bounced back from Play Store")
+                    mainHandler.postDelayed({
+                        val stillInStore = lastPkg == "com.android.vending"
+                        if (stillInStore) {
+                            performGlobalAction(GLOBAL_ACTION_BACK)
+                            // If Back didn't exit the Play Store task, bring the source app straight back to front.
+                            mainHandler.postDelayed({
+                                if (lastPkg == "com.android.vending" && srcPkg.isNotEmpty()) {
+                                    relaunchApp(srcPkg)
+                                }
+                            }, 650L)
+                        }
+                    }, 320L)
+                }
+            }
         }
     }
+
+    fun performBackAction(): Boolean = runCatching {
+        performGlobalAction(GLOBAL_ACTION_BACK)
+    }.getOrDefault(false)
+
+    fun relaunchSourceApp(): Boolean {
+        val src = lastSourceAppPkg
+        return if (src.isNotEmpty()) relaunchApp(src) else false
+    }
+
+    private fun relaunchApp(targetPkg: String): Boolean = runCatching {
+        val launch = packageManager.getLaunchIntentForPackage(targetPkg)?.apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        } ?: return false
+        startActivity(launch)
+        true
+    }.getOrDefault(false)
 
     override fun onInterrupt() {
         // Do NOT mark disconnected here! onInterrupt() only signals a transient system
