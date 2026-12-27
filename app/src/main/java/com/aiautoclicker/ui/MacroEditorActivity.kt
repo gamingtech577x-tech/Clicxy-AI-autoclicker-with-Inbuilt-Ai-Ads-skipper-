@@ -130,7 +130,12 @@ class MacroEditorActivity : AppCompatActivity() {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setBackgroundColor(Color.parseColor(if (isSelected) "#262010" else "#141418"))
+                setBackgroundColor(
+                    ContextCompat.getColor(
+                        this@MacroEditorActivity,
+                        if (isSelected) R.color.row_selected_bg else R.color.row_normal_bg
+                    )
+                )
                 setPadding(
                     DisplayHelper.dpToPx(context, 10f),
                     DisplayHelper.dpToPx(context, 8f),
@@ -151,7 +156,12 @@ class MacroEditorActivity : AppCompatActivity() {
 
             val tv = TextView(this).apply {
                 text = macro.name + if (isSelected) "  (Active)" else ""
-                setTextColor(Color.parseColor(if (isSelected) "#F3CE6B" else "#F8F5EC"))
+                setTextColor(
+                    ContextCompat.getColor(
+                        this@MacroEditorActivity,
+                        if (isSelected) R.color.gold_bright else R.color.text_primary
+                    )
+                )
                 textSize = 13f
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             }
@@ -582,7 +592,12 @@ class MacroEditorActivity : AppCompatActivity() {
             }
             isEnabled = captureActive
             isChecked = false
-            setTextColor(Color.parseColor(if (captureActive) "#F3CE6B" else "#6F6A60"))
+            setTextColor(
+                ContextCompat.getColor(
+                    this@MacroEditorActivity,
+                    if (captureActive) R.color.gold_bright else R.color.text_muted
+                )
+            )
             textSize = 11.5f
         }
         container.addView(hintTv)

@@ -340,7 +340,7 @@ class SettingsActivity : AppCompatActivity() {
 
             val tv = TextView(this).apply {
                 text = "${idx + 1}.  ${labels[key] ?: key}"
-                setTextColor(Color.parseColor("#F8F5EC"))
+                setTextColor(androidx.core.content.ContextCompat.getColor(this@SettingsActivity, R.color.text_primary))
                 textSize = 12f
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             }
@@ -348,7 +348,12 @@ class SettingsActivity : AppCompatActivity() {
 
             val btnUp = ImageButton(this).apply {
                 setImageResource(R.drawable.ic_arrow_up)
-                setColorFilter(if (idx > 0) Color.parseColor("#F3CE6B") else Color.parseColor("#4A463E"))
+                setColorFilter(
+                    androidx.core.content.ContextCompat.getColor(
+                        this@SettingsActivity,
+                        if (idx > 0) R.color.gold_bright else R.color.text_muted
+                    )
+                )
                 background = null
                 isEnabled = idx > 0
                 val s = DisplayHelper.dpToPx(context, 30f)
@@ -368,7 +373,12 @@ class SettingsActivity : AppCompatActivity() {
 
             val btnDown = ImageButton(this).apply {
                 setImageResource(R.drawable.ic_arrow_down)
-                setColorFilter(if (idx < order.lastIndex) Color.parseColor("#F3CE6B") else Color.parseColor("#4A463E"))
+                setColorFilter(
+                    androidx.core.content.ContextCompat.getColor(
+                        this@SettingsActivity,
+                        if (idx < order.lastIndex) R.color.gold_bright else R.color.text_muted
+                    )
+                )
                 background = null
                 isEnabled = idx < order.lastIndex
                 val s = DisplayHelper.dpToPx(context, 30f)

@@ -32,7 +32,7 @@
             android:textColor="@color/gold_bright"
             android:textSize="17sp"
             android:textStyle="bold"
-            android:shadowColor="#88F3CE6B"
+            android:shadowColor="@color/accent_glow_mid"
             android:shadowRadius="12" />
     </LinearLayout>
 

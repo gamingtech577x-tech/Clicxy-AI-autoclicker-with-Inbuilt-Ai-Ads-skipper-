@@ -234,10 +234,10 @@ class SelectionOverlayService : Service() {
 
         val saveBtn = TextView(this).apply {
             text = getString(R.string.save)
-            setTextColor(Color.parseColor("#0A0802"))
+            setTextColor(androidx.core.content.ContextCompat.getColor(context, R.color.text_on_teal))
             textSize = 13f
             setTypeface(typeface, android.graphics.Typeface.BOLD)
-            setBackgroundColor(Color.parseColor("#D4AF37"))
+            setBackgroundColor(androidx.core.content.ContextCompat.getColor(context, R.color.gold_primary))
             setPadding(padH, padV, padH, padV)
             val lp = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,

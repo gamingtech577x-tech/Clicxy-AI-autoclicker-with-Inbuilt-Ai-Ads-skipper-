@@ -54,9 +54,9 @@ class HighlightOverlayView(context: Context) : View(context) {
         for (box in boxes) {
             val baseColor = when {
                 box.isAmbiguous -> Color.rgb(245, 176, 65) // Warm amber
-                box.isAutoSkip -> Color.rgb(212, 175, 55)  // Metallic gold
-                box.isTestMode -> Color.rgb(243, 206, 107) // Champagne gold
-                else -> Color.rgb(34, 197, 94)             // Emerald
+                box.isAutoSkip -> androidx.core.content.ContextCompat.getColor(context, com.aiautoclicker.R.color.gold_primary)
+                box.isTestMode -> androidx.core.content.ContextCompat.getColor(context, com.aiautoclicker.R.color.gold_bright)
+                else -> Color.rgb(34, 197, 94)             // Status OK green
             }
             strokePaint.color = baseColor
             strokePaint.pathEffect = if (box.isTestMode) dashEffect else null

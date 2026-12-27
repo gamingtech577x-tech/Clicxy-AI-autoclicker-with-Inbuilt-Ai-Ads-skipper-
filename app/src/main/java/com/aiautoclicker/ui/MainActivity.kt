@@ -420,14 +420,14 @@ class MainActivity : AppCompatActivity() {
             }
             val title = TextView(this).apply {
                 text = area.name
-                setTextColor(Color.parseColor("#F8F5EC"))
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_primary))
                 textSize = 13f
             }
             val w = (area.rect.width() * metrics.width).toInt()
             val h = (area.rect.height() * metrics.height).toInt()
             val sub = TextView(this).apply {
                 text = "${w}×${h}px  (${(area.rect.left * 100).toInt()}%, ${(area.rect.top * 100).toInt()}%)"
-                setTextColor(Color.parseColor("#B0A899"))
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_secondary))
                 textSize = 10.5f
             }
             infoCol.addView(title)
@@ -436,7 +436,7 @@ class MainActivity : AppCompatActivity() {
 
             val btnEdit = ImageButton(this).apply {
                 setImageResource(R.drawable.ic_edit)
-                setColorFilter(Color.parseColor("#F3CE6B"))
+                setColorFilter(ContextCompat.getColor(this@MainActivity, R.color.gold_bright))
                 background = null
                 val s = DisplayHelper.dpToPx(context, 34f)
                 layoutParams = LinearLayout.LayoutParams(s, s)

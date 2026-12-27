@@ -392,14 +392,14 @@ class FloatingToolbarService : Service() {
         val dot = TextView(this).apply {
             text = "●"
             textSize = 11f
-            setTextColor(Color.parseColor("#6F6A60"))
+            setTextColor(androidx.core.content.ContextCompat.getColor(this@FloatingToolbarService, R.color.text_muted))
         }
         adMonitorDot = dot
         header.addView(dot)
 
         val title = TextView(this).apply {
             text = "AD MONITOR"
-            setTextColor(Color.parseColor("#F3CE6B"))
+            setTextColor(androidx.core.content.ContextCompat.getColor(this@FloatingToolbarService, R.color.gold_bright))
             textSize = 10f
             typeface = Typeface.DEFAULT_BOLD
             letterSpacing = 0.08f
@@ -412,7 +412,7 @@ class FloatingToolbarService : Service() {
 
         val testBadge = TextView(this).apply {
             text = "TEST"
-            setTextColor(Color.parseColor("#0A0802"))
+            setTextColor(androidx.core.content.ContextCompat.getColor(this@FloatingToolbarService, R.color.text_on_teal))
             textSize = 8.5f
             typeface = Typeface.DEFAULT_BOLD
             setBackgroundResource(R.drawable.bg_collapsed_handle)
@@ -430,7 +430,7 @@ class FloatingToolbarService : Service() {
 
         val toggle = TextView(this).apply {
             text = if (settings.adMonitorExpanded) "▾" else "▴"
-            setTextColor(Color.parseColor("#F8F5EC"))
+            setTextColor(androidx.core.content.ContextCompat.getColor(this@FloatingToolbarService, R.color.text_primary))
             textSize = 13f
             setPadding(
                 DisplayHelper.dpToPx(context, 6f),
@@ -467,7 +467,7 @@ class FloatingToolbarService : Service() {
 
         val statusTv = TextView(this).apply {
             text = "Stopped"
-            setTextColor(Color.parseColor("#F8F5EC"))
+            setTextColor(androidx.core.content.ContextCompat.getColor(this@FloatingToolbarService, R.color.text_primary))
             textSize = 10.5f
             maxLines = 2
             ellipsize = android.text.TextUtils.TruncateAt.END
@@ -477,7 +477,7 @@ class FloatingToolbarService : Service() {
 
         val statsTv = TextView(this).apply {
             text = "Ads 0 • Taps 0 • Closed 0 • Scans 0"
-            setTextColor(Color.parseColor("#B0A899"))
+            setTextColor(androidx.core.content.ContextCompat.getColor(this@FloatingToolbarService, R.color.text_secondary))
             textSize = 9.5f
             setPadding(0, DisplayHelper.dpToPx(context, 2f), 0, DisplayHelper.dpToPx(context, 4f))
         }
@@ -487,8 +487,8 @@ class FloatingToolbarService : Service() {
         val btnRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
         }
-        val skipBtn = makeMonitorBtn("SKIP", "#F3CE6B") { handleQuickToggleAutoSkip() }
-        val testBtn = makeMonitorBtn("TEST", "#B0A899") {
+        val skipBtn = makeMonitorBtn("SKIP", themeHex(R.color.gold_bright)) { handleQuickToggleAutoSkip() }
+        val testBtn = makeMonitorBtn("TEST", themeHex(R.color.text_secondary)) {
             val next = !com.adskipper.universal.Prefs.testMode
             com.adskipper.universal.Prefs.testMode = next
             val repo = AiAutoClickerApp.instance.repository
@@ -496,7 +496,7 @@ class FloatingToolbarService : Service() {
             refreshAdMonitorUi()
             Toast.makeText(this, if (next) "Ad Skipper Test Mode ON" else "Ad Skipper Live Mode ON", Toast.LENGTH_SHORT).show()
         }
-        val pauseBtn = makeMonitorBtn("PAUSE", "#F8F5EC") {
+        val pauseBtn = makeMonitorBtn("PAUSE", themeHex(R.color.text_primary)) {
             val eng = com.adskipper.universal.Engine
             when (eng.state) {
                 com.adskipper.universal.EngineState.RUNNING -> eng.pause()
@@ -505,7 +505,7 @@ class FloatingToolbarService : Service() {
             }
             refreshAdMonitorUi()
         }
-        val logBtn = makeMonitorBtn("LOG", "#D4AF37") {
+        val logBtn = makeMonitorBtn("LOG", themeHex(R.color.gold_primary)) {
             openActivityFromOverlay(AutoSkipActivity::class.java)
         }
         adMonitorSkipBtn = skipBtn
@@ -587,6 +587,11 @@ class FloatingToolbarService : Service() {
         }
     }
 
+    private fun themeHex(colorRes: Int): String {
+        val c = androidx.core.content.ContextCompat.getColor(this, colorRes)
+        return String.format("#%06X", 0xFFFFFF and c)
+    }
+
     private fun makeMonitorBtn(text: String, textColorHex: String, onClick: () -> Unit): TextView {
         return TextView(this).apply {
             this.text = text
@@ -616,11 +621,11 @@ class FloatingToolbarService : Service() {
         val testOn = com.adskipper.universal.Prefs.testMode
 
         val dotColor = when {
-            mode == AppRunMode.CLICKER_ONLY -> "#6F6A60"                               // Muted: disabled by mode
-            st == com.adskipper.universal.EngineState.RUNNING && adActive -> "#F3CE6B" // Gold: active ad (auto-clicker paused)
-            st == com.adskipper.universal.EngineState.RUNNING -> "#22C55E"             // Emerald: standby / monitoring
+            mode == AppRunMode.CLICKER_ONLY -> themeHex(R.color.text_muted)            // Muted: disabled by mode
+            st == com.adskipper.universal.EngineState.RUNNING && adActive -> themeHex(R.color.gold_bright) // Accent: active ad (auto-clicker paused)
+            st == com.adskipper.universal.EngineState.RUNNING -> "#22C55E"             // Active green: standby / monitoring
             st == com.adskipper.universal.EngineState.PAUSED -> "#F5B041"              // Amber: paused
-            else -> "#6F6A60"                                                          // Muted: standby/stopped
+            else -> themeHex(R.color.text_muted)                                       // Muted: standby/stopped
         }
         adMonitorDot?.setTextColor(Color.parseColor(dotColor))
         adMonitorTestBadge?.visibility = if (testOn && mode != AppRunMode.CLICKER_ONLY) View.VISIBLE else View.GONE
@@ -643,8 +648,16 @@ class FloatingToolbarService : Service() {
 
         val isRunning = st != com.adskipper.universal.EngineState.STOPPED
         adMonitorSkipBtn?.text = if (isRunning) "OFF" else "SKIP"
-        adMonitorSkipBtn?.setTextColor(Color.parseColor(if (isRunning) "#EF4444" else if (mode == AppRunMode.CLICKER_ONLY) "#6F6A60" else "#F3CE6B"))
-        adMonitorTestBtn?.setTextColor(Color.parseColor(if (testOn) "#F3CE6B" else "#6F6A60"))
+        adMonitorSkipBtn?.setTextColor(
+            Color.parseColor(
+                if (isRunning) "#EF4444"
+                else if (mode == AppRunMode.CLICKER_ONLY) themeHex(R.color.text_muted)
+                else themeHex(R.color.gold_bright)
+            )
+        )
+        adMonitorTestBtn?.setTextColor(
+            Color.parseColor(if (testOn) themeHex(R.color.gold_bright) else themeHex(R.color.text_muted))
+        )
         adMonitorPauseBtn?.text = if (st == com.adskipper.universal.EngineState.PAUSED) "RES" else "PAUSE"
     }
 
@@ -735,7 +748,7 @@ class FloatingToolbarService : Service() {
                 ToolbarLayout.THREE_COLUMN -> "3C"
                 ToolbarLayout.HORIZONTAL -> "RW"
             }
-            setTextColor(Color.parseColor("#F3CE6B"))
+            setTextColor(androidx.core.content.ContextCompat.getColor(this@FloatingToolbarService, R.color.gold_bright))
             textSize = (8.5f * scale).coerceIn(7f, 11f)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
@@ -897,7 +910,7 @@ class FloatingToolbarService : Service() {
 
     private fun buildToolbarButton(key: String, scale: Float, showLabels: Boolean): View? {
         return when (key) {
-            "play" -> createToolbarItem(key, R.drawable.ic_play, getString(R.string.tb_play), "#D4AF37", scale, showLabels) {
+            "play" -> createToolbarItem(key, R.drawable.ic_play, getString(R.string.tb_play), themeHex(R.color.gold_primary), scale, showLabels) {
                 handlePlayPauseClicked()
             }.also {
                 playPauseIcon = it.findViewWithTag("icon")
@@ -907,22 +920,22 @@ class FloatingToolbarService : Service() {
                 AiAutoClickerApp.instance.automationEngine.stop(releaseCapture = true)
                 Toast.makeText(this, "Automation stopped", Toast.LENGTH_SHORT).show()
             }
-            "area" -> createToolbarItem(key, R.drawable.ic_area, getString(R.string.tb_area), "#F3CE6B", scale, showLabels) {
+            "area" -> createToolbarItem(key, R.drawable.ic_area, getString(R.string.tb_area), themeHex(R.color.gold_bright), scale, showLabels) {
                 SelectionOverlayService.startNewArea(this)
             }
-            "point" -> createToolbarItem(key, R.drawable.ic_point, getString(R.string.tb_point), "#E5C158", scale, showLabels) {
+            "point" -> createToolbarItem(key, R.drawable.ic_point, getString(R.string.tb_point), themeHex(R.color.accent_alt_1), scale, showLabels) {
                 addTapMarkerOnScreen()
             }
-            "macro" -> createToolbarItem(key, R.drawable.ic_macro, getString(R.string.tb_macro), "#C9A227", scale, showLabels) {
+            "macro" -> createToolbarItem(key, R.drawable.ic_macro, getString(R.string.tb_macro), themeHex(R.color.accent_alt_2), scale, showLabels) {
                 openActivityFromOverlay(MacroEditorActivity::class.java)
             }
-            "skip" -> createToolbarItem(key, R.drawable.ic_skip, getString(R.string.tb_skip), "#B0A899", scale, showLabels) {
+            "skip" -> createToolbarItem(key, R.drawable.ic_skip, getString(R.string.tb_skip), themeHex(R.color.text_secondary), scale, showLabels) {
                 handleQuickToggleAutoSkip()
             }.also {
                 skipIcon = it.findViewWithTag("icon")
                 skipLabel = it.findViewWithTag("label")
             }
-            "settings" -> createToolbarItem(key, R.drawable.ic_settings, getString(R.string.tb_settings), "#B0A899", scale, showLabels) {
+            "settings" -> createToolbarItem(key, R.drawable.ic_settings, getString(R.string.tb_settings), themeHex(R.color.text_secondary), scale, showLabels) {
                 openActivityFromOverlay(SettingsActivity::class.java)
             }
             "hide" -> createToolbarItem(key, R.drawable.ic_hide, getString(R.string.tb_hide), "#B0A899", scale, showLabels) {
@@ -978,7 +991,7 @@ class FloatingToolbarService : Service() {
         val label = TextView(this).apply {
             tag = "label"
             text = labelText
-            setTextColor(Color.parseColor("#F8F5EC"))
+            setTextColor(androidx.core.content.ContextCompat.getColor(this@FloatingToolbarService, R.color.text_primary))
             textSize = (8.8f * scale).coerceIn(7f, 11.5f)
             maxLines = 1
             gravity = Gravity.CENTER
@@ -1185,7 +1198,7 @@ class FloatingToolbarService : Service() {
         val metrics = DisplayHelper.getMetrics(this)
         val handle = ImageView(this).apply {
             setImageResource(R.drawable.ic_play)
-            imageTintList = ColorStateList.valueOf(Color.parseColor("#0A0802"))
+            imageTintList = ColorStateList.valueOf(androidx.core.content.ContextCompat.getColor(this@FloatingToolbarService, R.color.text_on_teal))
             setBackgroundResource(R.drawable.bg_collapsed_handle)
             setPadding(
                 DisplayHelper.dpToPx(context, 10f),
@@ -1344,12 +1357,12 @@ class FloatingToolbarService : Service() {
         when {
             skipperOnly -> {
                 icon.setImageResource(R.drawable.ic_play)
-                icon.imageTintList = ColorStateList.valueOf(Color.parseColor("#6F6A60"))
+                icon.imageTintList = ColorStateList.valueOf(androidx.core.content.ContextCompat.getColor(this, R.color.text_muted))
                 label.text = "Off"
             }
             pausedForAd -> {
                 icon.setImageResource(R.drawable.ic_pause)
-                icon.imageTintList = ColorStateList.valueOf(Color.parseColor("#F3CE6B"))
+                icon.imageTintList = ColorStateList.valueOf(androidx.core.content.ContextCompat.getColor(this, R.color.gold_bright))
                 label.text = "Ad..."
             }
             state == AutomationState.RUNNING -> {
@@ -1359,7 +1372,7 @@ class FloatingToolbarService : Service() {
             }
             else -> {
                 icon.setImageResource(R.drawable.ic_play)
-                icon.imageTintList = ColorStateList.valueOf(Color.parseColor("#D4AF37"))
+                icon.imageTintList = ColorStateList.valueOf(androidx.core.content.ContextCompat.getColor(this, R.color.gold_primary))
                 label.text = getString(R.string.tb_play)
             }
         }
@@ -1372,14 +1385,17 @@ class FloatingToolbarService : Service() {
         val guardOn = RuntimeState.adGuardWatching.value
         val engineRunning = com.adskipper.universal.Engine.state == com.adskipper.universal.EngineState.RUNNING
         val color = when {
-            mode == AppRunMode.CLICKER_ONLY -> "#6F6A60"
-            adActive -> "#F3CE6B"
+            mode == AppRunMode.CLICKER_ONLY -> themeHex(R.color.text_muted)
+            adActive -> themeHex(R.color.gold_bright)
             enabled || (mode == AppRunMode.SKIPPER_ONLY && engineRunning) -> "#22C55E"
-            guardOn && engineRunning -> "#D4AF37"
-            else -> "#B0A899"
+            guardOn && engineRunning -> themeHex(R.color.gold_primary)
+            else -> themeHex(R.color.text_secondary)
         }
         icon.imageTintList = ColorStateList.valueOf(Color.parseColor(color))
-        label.setTextColor(Color.parseColor(if (enabled || guardOn || adActive) color else "#F8F5EC"))
+        label.setTextColor(
+            if (enabled || guardOn || adActive) Color.parseColor(color)
+            else androidx.core.content.ContextCompat.getColor(this, R.color.text_primary)
+        )
     }
 
     private fun updateToolbarExclusionRect() {
@@ -1481,7 +1497,7 @@ class FloatingToolbarService : Service() {
 
         val tv = TextView(this).apply {
             text = marker.number.toString()
-            setTextColor(Color.parseColor("#0A0802"))
+            setTextColor(androidx.core.content.ContextCompat.getColor(this@FloatingToolbarService, R.color.text_on_teal))
             textSize = 13f
             setTypeface(typeface, Typeface.BOLD)
             gravity = Gravity.CENTER
@@ -1500,7 +1516,10 @@ class FloatingToolbarService : Service() {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(Color.parseColor("#EF4444"))
-                setStroke(DisplayHelper.dpToPx(context, 1.2f), Color.parseColor("#0A0802"))
+                setStroke(
+                    DisplayHelper.dpToPx(context, 1.2f),
+                    androidx.core.content.ContextCompat.getColor(this@FloatingToolbarService, R.color.bg_charcoal)
+                )
             }
             contentDescription = "Remove ${marker.label}"
             layoutParams = FrameLayout.LayoutParams(delSize, delSize, Gravity.TOP or Gravity.END)

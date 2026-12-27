@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Base obsidian emerald-black gradient -->
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="270"
+                android:startColor="#FF021C13"
+                android:centerColor="#FF020C08"
+                android:endColor="#FF010403"
+                android:type="linear" />
+        </shape>
+    </item>
+    <!-- Luminous emerald aurora glow at top-center (matching reference card) -->
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:type="radial"
+                android:centerX="0.5"
+                android:centerY="0.16"
+                android:gradientRadius="680dp"
+                android:startColor="#CC066642"
+                android:centerColor="#55043B27"
+                android:endColor="#00010504" />
+        </shape>
+    </item>
+</layer-list>

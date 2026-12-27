@@ -20,6 +20,20 @@ android {
         }
     }
 
+    flavorDimensions += "theme"
+    productFlavors {
+        create("witching") {
+            dimension = "theme"
+            applicationIdSuffix = ".witching"
+            versionNameSuffix = "-witching"
+        }
+        create("emerald") {
+            dimension = "theme"
+            applicationIdSuffix = ".emerald"
+            versionNameSuffix = "-emerald"
+        }
+    }
+
     buildTypes {
         debug {
             isMinifyEnabled = false

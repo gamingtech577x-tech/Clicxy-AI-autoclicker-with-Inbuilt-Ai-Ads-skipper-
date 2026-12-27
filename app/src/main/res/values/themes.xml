@@ -7,7 +7,7 @@
         <item name="colorOnPrimaryContainer">@color/text_primary</item>
         <item name="colorSecondary">@color/gold_bright</item>
         <item name="colorOnSecondary">@color/text_on_teal</item>
-        <item name="colorSecondaryContainer">#262010</item>
+        <item name="colorSecondaryContainer">@color/secondary_container_bg</item>
         <item name="colorOnSecondaryContainer">@color/gold_bright</item>
         <item name="android:colorBackground">@color/bg_charcoal</item>
         <item name="colorSurface">@color/bg_surface</item>

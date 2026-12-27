@@ -15,7 +15,11 @@ import android.widget.TextView
  */
 object UiEffects {
 
-    fun applyGoldGlow(tv: TextView, radius: Float = 14f, color: Int = 0x99F3CE6B.toInt()) {
+    fun applyGoldGlow(
+        tv: TextView,
+        radius: Float = 14f,
+        color: Int = androidx.core.content.ContextCompat.getColor(tv.context, com.aiautoclicker.R.color.accent_glow_pill)
+    ) {
         tv.setShadowLayer(radius, 0f, 0f, color)
     }
 
