@@ -1,43 +1,60 @@
-# Clicxy-AI-autoclicker (Android)
+# ⚡ Clicxy — AI-Powered Auto Clicker
 
-**Clicxy-AI-autoclicker** is a single unified Android app (`com.clicxy`) combining **AI Auto Clicker** and **Universal Ad Skipper** on one shared engine, one screen capture session, one Accessibility Service, and one resizable & rearrangeable floating toolbar.
+Clicxy is a smart Android automation app that goes beyond traditional auto clickers. It combines AI-assisted screen recognition, OCR, visual detection, and customizable macros to trigger actions based on what appears on your screen.
+
+Automate repetitive tasks, create multi-step workflows, and control everything through a compact floating menu.
+
+## ✨ Key Features
+
+- **AI Auto Clicker** — Automate taps using configurable triggers and actions.
+- **AI Macro** — Build multi-step action sequences with delays, repeat cycles, and custom tap positions.
+- **AI Ad Skipping** — Detect supported skip and close buttons instead of relying on fixed coordinates.
+- **OCR Text Detection** — Recognize on-screen text and trigger actions when a match is found.
+- **Visual Recognition** — Identify images, icons, and buttons to trigger configured actions.
+- **Custom Detection Area** — Select and resize a rectangular screen region to focus detection.
+- **Flexible Repeat Modes** — Run a macro once, for a set number of cycles, or continuously.
+- **Floating Control Panel** — Start, pause, stop, and reposition the compact overlay.
+
+## 📱 How It Works
+
+1. Open Clicxy and enable the required permissions.
+2. Choose a text, visual, or fixed-position trigger.
+3. Select the screen area to monitor, if needed.
+4. Configure the actions, delays, and repeat settings.
+5. Press **Start** on the floating control panel.
+6. Pause or stop automation whenever you want.
+
+## 🔐 Permissions
+
+Depending on the features you use, Clicxy may request:
+
+- **Accessibility Service** — To perform configured taps and interact with the screen.
+- **Display over other apps** — To show the floating controls and selection area.
+- **Screen capture** — To analyze visible text and visual elements.
+
+Only enable permissions if you trust the installed app. Avoid running screen recognition while displaying passwords, payment details, or other sensitive information.
+
+## 🚀 Installation
+
+1. Download the latest APK from the repository's **Releases** section, if available.
+2. Install the APK on your Android device.
+3. Open Clicxy and grant the permissions needed for your chosen features.
+4. Configure your first automation and start using it.
+
+## ⚠️ Usage Notes
+
+- Recognition accuracy may vary across apps, screen sizes, and button designs.
+- Test each automation before running it continuously.
+- Use Clicxy only where automation is permitted and respect the rules of the apps you use.
+
+## 🛠️ Project Status
+
+Clicxy is under development. Feature availability and behavior may vary by build.
+
+## 💡 Feedback
+
+Found a bug or have a feature suggestion? Open a GitHub Issue and include your device model, Android version, and steps to reproduce the problem.
 
 ---
 
-## Features
-
-### Unified System (No Conflicts)
-- **One `ScreenCaptureService` (`MediaProjection`)**: Shared safely in memory with both Auto Clicker and Smart Ad Skipper using a monotonic frame sequence counter — both can run **simultaneously** without revoking each other's capture.
-- **One `AccessibilityService`**: Enable **Clicxy-AI-autoclicker** once in Android Accessibility Settings to power tapping, macros, and ad detection.
-- **Smart Coordination**: When Ad Skipper detects an active ad, Auto Clicker / Macro tapping automatically pauses/yields until the ad is dismissed, then resumes automatically.
-- **One Floating Toolbar**: The **Skip** button directly toggles the full Smart Ad Skipper engine (no second overlay menu).
-
-### Resizable & Rearrangeable Floating Toolbar
-- Compact default footprint (`2 col`, `82%` size) with saved screen position across restarts
-- **Instant layout switcher**: Tap `1C` / `2C` / `3C` / `RW` on the toolbar header to cycle between 1-column, 2-column, 3-column, and horizontal row layouts
-- **Live corner resize handle (`◢`)**: Drag diagonally to scale smoothly from `60%` to `145%` (labels auto-hide when tiny)
-- **Long-press drag-to-reorder**: Hold any button (~350 ms) and drag it over another slot to rearrange and save your custom order
-- **Settings controls**: Layout selector, size slider, icons-only toggle (`Show button labels`), and `↑`/`↓` button reorder list with reset
-
-### Automation & Ad Skipping
-- **AI Auto Clicker**: Draggable/resizable target area selection, on-device ML Kit OCR matching with ambiguity rejection & Test Mode, Macro Editor with movable tap markers, cycles, and delays
-- **Unified Smart Ad Skipper (`Auto Skip`)**: Full multi-layer detection (Accessibility tree + ML Kit OCR + `XIconDetector` + `SkipIconDetector` + `AppInstallDetector` + `DismissVerifier` + `Safety` + `Coords` + optional custom ZNCC/Edge Reference Icon templates), Start/Pause/Resume/Stop controls, live stats, tuning sliders, scan region selector, Test Mode (ON by default), and copyable debug log
-
----
-
-## Build Instructions
-
-### Local Build
-```bash
-./gradlew testDebugUnitTest assembleDebug
-```
-Output APK: `app/build/outputs/apk/debug/app-debug.apk`.
-
-### GitHub Actions
-Push to `main` or manually run **Build Clicxy-AI-autoclicker Debug APK** under the **Actions** tab and download **Clicxy-AI-autoclicker-debug-apk**.
-
----
-
-## Privacy & Authorized Use
-- Screen capture frames are processed strictly in memory on-device only. Nothing is uploaded.
-- `FLAG_SECURE` protected windows and payment/password screens are respected and not bypassed.
+**Clicxy — Less tapping, smarter automation.**
