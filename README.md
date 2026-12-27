@@ -1,6 +1,6 @@
-# Cliski (Android)
+# Clicxy-AI-autoclicker (Android)
 
-**Cliski** is a single unified Android app (`com.cliski`) combining **AI Auto Clicker** and **Universal Ad Skipper** on one shared engine, one screen capture session, one Accessibility Service, and one resizable & rearrangeable floating toolbar.
+**Clicxy-AI-autoclicker** is a single unified Android app (`com.clicxy`) combining **AI Auto Clicker** and **Universal Ad Skipper** on one shared engine, one screen capture session, one Accessibility Service, and one resizable & rearrangeable floating toolbar.
 
 ---
 
@@ -8,7 +8,7 @@
 
 ### Unified System (No Conflicts)
 - **One `ScreenCaptureService` (`MediaProjection`)**: Shared safely in memory with both Auto Clicker and Smart Ad Skipper using a monotonic frame sequence counter — both can run **simultaneously** without revoking each other's capture.
-- **One `AccessibilityService`**: Enable **Cliski** once in Android Accessibility Settings to power tapping, macros, and ad detection.
+- **One `AccessibilityService`**: Enable **Clicxy-AI-autoclicker** once in Android Accessibility Settings to power tapping, macros, and ad detection.
 - **Smart Coordination**: When Ad Skipper detects an active ad, Auto Clicker / Macro tapping automatically pauses/yields until the ad is dismissed, then resumes automatically.
 - **One Floating Toolbar**: The **Skip** button directly toggles the full Smart Ad Skipper engine (no second overlay menu).
 
@@ -34,7 +34,7 @@
 Output APK: `app/build/outputs/apk/debug/app-debug.apk`.
 
 ### GitHub Actions
-Push to `main` or manually run **Build Debug APK** under the **Actions** tab and download **Cliski-debug-apk**.
+Push to `main` or manually run **Build Clicxy-AI-autoclicker Debug APK** under the **Actions** tab and download **Clicxy-AI-autoclicker-debug-apk**.
 
 ---
 

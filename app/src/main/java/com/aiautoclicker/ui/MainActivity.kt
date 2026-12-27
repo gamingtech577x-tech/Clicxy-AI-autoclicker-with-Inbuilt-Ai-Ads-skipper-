@@ -594,7 +594,7 @@ class MainActivity : AppCompatActivity() {
     private fun openAccessibilitySettingsWithHint() {
         Toast.makeText(
             this,
-            "Enable 'Clicxy' manually under Downloaded / Installed apps",
+            "Enable 'Clicxy-AI-autoclicker' manually under Downloaded / Installed apps",
             Toast.LENGTH_LONG
         ).show()
         startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))

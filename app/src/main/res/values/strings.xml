@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Clicxy</string>
+    <string name="app_name">Clicxy-AI-autoclicker</string>
     <string name="uas_title">Universal Ad Skipper</string>
     <string name="universal_ad_skipper">Universal Ad Skipper</string>
     <string name="accessibility_service_description">Performs user-authorized taps, OCR matching, macros, Auto Skip, and Universal Ad Skipper detection. Does not collect or transmit screen data.</string>
@@ -55,6 +55,6 @@
 
     <!-- Notifications -->
     <string name="capture_notif_channel">Screen Capture Service</string>
-    <string name="capture_notif_title">Clicxy Capture Active</string>
+    <string name="capture_notif_title">Clicxy-AI-autoclicker Capture Active</string>
     <string name="capture_notif_text">Processing frames on-device only. Tap Stop to release capture.</string>
 </resources>

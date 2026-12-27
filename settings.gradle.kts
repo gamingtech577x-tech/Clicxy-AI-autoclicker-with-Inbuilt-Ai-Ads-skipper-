@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Clicxy"
+rootProject.name = "Clicxy-AI-autoclicker"
 include(":app")

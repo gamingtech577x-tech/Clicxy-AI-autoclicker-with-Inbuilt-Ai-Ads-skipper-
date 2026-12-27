@@ -44,7 +44,7 @@ import java.io.FileOutputStream
 
 /**
  * Unified Smart Ad Skipper configuration, statistics, reference templates, and debug log screen.
- * Drives [Engine] directly on Cliski's shared [ScreenCaptureService].
+ * Drives [Engine] directly on Clicxy-AI-autoclicker's shared [ScreenCaptureService].
  */
 class AutoSkipActivity : AppCompatActivity() {
 

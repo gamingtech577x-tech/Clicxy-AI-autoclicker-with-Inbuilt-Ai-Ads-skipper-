@@ -32,9 +32,9 @@ import kotlin.math.min
 enum class EngineState { STOPPED, RUNNING, PAUSED }
 
 /**
- * The unified Ad Skipper detection engine in Cliski.
+ * The unified Ad Skipper detection engine in Clicxy-AI-autoclicker.
  *
- * Uses Cliski's shared [ScreenCaptureService] (single MediaProjection) and unified
+ * Uses Clicxy-AI-autoclicker's shared [ScreenCaptureService] (single MediaProjection) and unified
  * [AdAccessibilityService] bridge so Auto Clicker and Ad Skipper can run simultaneously
  * without revoking each other's screen capture.
  *
@@ -373,7 +373,7 @@ object Engine {
         // ---- Safety: never act on payment / password / protected apps ----
         // Exclude ALL Clicxy overlays (toolbar + Ad Monitor + tap markers) from taps!
         if (snap.pkg.isNotEmpty() && !snap.pkg.lowercase().contains("vending") &&
-            !snap.pkg.startsWith("com.clicxy") && snap.pkg != "com.cliski" && snap.pkg != "com.aiautoclicker"
+            !snap.pkg.startsWith("com.clicxy") && snap.pkg != "com.aiautoclicker"
         ) {
             lastNonVendingAtMs = now
         }

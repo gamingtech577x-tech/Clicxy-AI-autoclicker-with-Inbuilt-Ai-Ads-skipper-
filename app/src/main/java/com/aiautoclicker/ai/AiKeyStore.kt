@@ -147,13 +147,13 @@ class AiKeyStore(context: Context) {
     }
 
     companion object {
-        private const val PREFS_NAME = "cliski_ai_secure_prefs"
+        private const val PREFS_NAME = "clicxy_ai_secure_prefs"
         private const val KEY_API_ENC = "gemini_api_key_gcm"
         private const val KEY_API_FALLBACK = "gemini_api_key_fb"
         private const val KEY_USAGE_DAY = "ai_usage_day"
         private const val KEY_USAGE_COUNT = "ai_usage_count"
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
-        private const val KEY_ALIAS = "cliski_gemini_key_alias"
+        private const val KEY_ALIAS = "clicxy_gemini_key_alias"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
     }
 }

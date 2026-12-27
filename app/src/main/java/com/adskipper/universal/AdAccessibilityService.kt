@@ -11,9 +11,9 @@ import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
 
 /**
- * Bridge delegating Universal Ad Skipper's accessibility access to Cliski's single
+ * Bridge delegating Universal Ad Skipper's accessibility access to Clicxy-AI-autoclicker's single
  * unified [com.aiautoclicker.service.AutoClickerAccessibilityService], so users only
- * need to enable Accessibility once for all Cliski features.
+ * need to enable Accessibility once for all Clicxy-AI-autoclicker features.
  */
 class AdAccessibilityService(private val delegate: AccessibilityService) {
 
