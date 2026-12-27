@@ -1,0 +1,231 @@
+package com.aiautoclicker.ai
+
+import android.graphics.Bitmap
+import android.util.Base64
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+/**
+ * Lightweight zero-dependency REST client for Google AI Studio's Free Tier Gemini Vision models
+ * (default: `gemini-3.5-flash-lite`).
+ *
+ * Follows Gemini 3.5+ API rules:
+ * - Authenticates via `x-goog-api-key` header (never leaks key in URL logs).
+ * - Omits deprecated `temperature`, `top_p`, `top_k`, and penalty parameters.
+ * - Uses `responseMimeType = "application/json"` for compact, low-token structured replies.
+ */
+object GeminiVisionClient {
+
+    private const val BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models"
+    private const val MAX_IMAGE_DIM = 640
+    private const val JPEG_QUALITY = 70
+    private const val CONNECT_TIMEOUT_MS = 6000
+    private const val READ_TIMEOUT_MS = 10000
+
+    private val AD_JUDGE_PROMPT = """
+        You are an expert Android screen analyst inside an Ad Skipper app.
+        Look at this screenshot carefully like a human.
+
+        Decide if this screen is a REAL FULL-SCREEN ADVERTISEMENT (video ad, interstitial ad, playable ad, or full-screen app-install endcard).
+        IMPORTANT — these are NOT full-screen ads:
+        - Normal apps, games, quiz screens, math/earning apps, "My Offers", "Super Offer", "Reward 11/25"
+        - Small top or bottom banner ads embedded inside a normal app screen
+        - System dialogs, settings, payment/UPI/OTP screens
+
+        If it IS a real full-screen ad:
+        - Set countdown_active=true if a timer/countdown is still running and Skip/Close is NOT ready yet (e.g. "Skip in 4s", "Reward in 10s", circular progress timer).
+        - If a REAL Skip, Close, or X dismiss button IS visibly ready right now (NOT a fake X drawn inside an ad creative, NOT Install/Download/Play/Open/Continue-to-Store), set action="tap" and give its EXACT center coordinates on a 0..1000 normalized grid (x=0 left..1000 right, y=0 top..1000 bottom).
+        - Otherwise set action="wait" (if countdown/video still playing) or "none".
+
+        Respond with ONLY compact JSON:
+        {"is_fullscreen_ad":true|false,"confidence":0.0-1.0,"countdown_active":true|false,"ad_type":"video|interstitial|playable|app_install|none","action":"tap|wait|none","x":0-1000|null,"y":0-1000|null,"label":"short label","reason":"short 4-10 word explanation"}
+    """.trimIndent()
+
+    suspend fun analyzeAdScreen(
+        bitmap: Bitmap,
+        apiKey: String,
+        modelId: String
+    ): AiCallResult<AiAdVerdict> = withContext(Dispatchers.IO) {
+        val jpegB64 = encodeScaledJpegBase64(bitmap)
+            ?: return@withContext AiCallResult.Error("Failed to encode screenshot")
+        val raw = postGenerateContent(apiKey, modelId, AD_JUDGE_PROMPT, jpegB64)
+        when (raw) {
+            is AiCallResult.Success -> {
+                val parsed = GeminiResponseParser.parseAdVerdict(raw.value)
+                    ?: return@withContext AiCallResult.Error("Invalid AI JSON response")
+                AiCallResult.Success(parsed)
+            }
+            is AiCallResult.RateLimited -> raw
+            is AiCallResult.Error -> raw
+        }
+    }
+
+    suspend fun findSmartClickTarget(
+        bitmap: Bitmap,
+        userGoal: String,
+        apiKey: String,
+        modelId: String
+    ): AiCallResult<AiClickTarget> = withContext(Dispatchers.IO) {
+        val cleanedGoal = userGoal.trim().take(280)
+        if (cleanedGoal.isEmpty()) {
+            return@withContext AiCallResult.Error("Enter an AI click goal first")
+        }
+        val prompt = """
+            You are an Android UI assistant inside an Auto Clicker app.
+            User goal: "$cleanedGoal"
+
+            Look at this screenshot and locate the single best clickable button/element that matches the user's goal.
+            Do NOT tap payment/purchase/password/uninstall buttons or Cliski's own floating toolbar/AD MONITOR overlay.
+            Return coordinates on a 0..1000 normalized grid (x=0 left..1000 right, y=0 top..1000 bottom).
+
+            Respond with ONLY compact JSON:
+            {"found":true|false,"confidence":0.0-1.0,"x":0-1000|null,"y":0-1000|null,"label":"short button text","reason":"short 4-10 word reason"}
+        """.trimIndent()
+        val jpegB64 = encodeScaledJpegBase64(bitmap)
+            ?: return@withContext AiCallResult.Error("Failed to encode screenshot")
+        val raw = postGenerateContent(apiKey, modelId, prompt, jpegB64)
+        when (raw) {
+            is AiCallResult.Success -> {
+                val parsed = GeminiResponseParser.parseClickTarget(raw.value)
+                    ?: return@withContext AiCallResult.Error("Invalid AI JSON response")
+                AiCallResult.Success(parsed)
+            }
+            is AiCallResult.RateLimited -> raw
+            is AiCallResult.Error -> raw
+        }
+    }
+
+    suspend fun testConnection(apiKey: String, modelId: String): AiCallResult<String> =
+        withContext(Dispatchers.IO) {
+            val raw = postGenerateContent(
+                apiKey = apiKey,
+                modelId = modelId,
+                prompt = "Reply with ONLY compact JSON: {\"ok\":true,\"model\":\"ok\"}",
+                imageJpegBase64 = null
+            )
+            when (raw) {
+                is AiCallResult.Success -> AiCallResult.Success("Connected to ${modelId.trim()}")
+                is AiCallResult.RateLimited -> raw
+                is AiCallResult.Error -> raw
+            }
+        }
+
+    private fun postGenerateContent(
+        apiKey: String,
+        modelId: String,
+        prompt: String,
+        imageJpegBase64: String?
+    ): AiCallResult<String> {
+        val key = apiKey.trim()
+        val model = modelId.trim().removePrefix("models/")
+        if (key.isEmpty()) return AiCallResult.Error("Gemini API key is missing")
+        if (model.isEmpty()) return AiCallResult.Error("Model ID is empty")
+
+        val endpoint = "$BASE_URL/$model:generateContent"
+        var conn: HttpURLConnection? = null
+        return try {
+            val parts = JSONArray().apply {
+                put(JSONObject().put("text", prompt))
+                if (imageJpegBase64 != null) {
+                    put(
+                        JSONObject().put(
+                            "inline_data",
+                            JSONObject()
+                                .put("mime_type", "image/jpeg")
+                                .put("data", imageJpegBase64)
+                        )
+                    )
+                }
+            }
+            val body = JSONObject()
+                .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", parts)))
+                .put("generationConfig", JSONObject().put("responseMimeType", "application/json"))
+
+            conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = CONNECT_TIMEOUT_MS
+                readTimeout = READ_TIMEOUT_MS
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                setRequestProperty("x-goog-api-key", key)
+            }
+
+            conn.outputStream.use { os ->
+                os.write(body.toString().toByteArray(Charsets.UTF_8))
+                os.flush()
+            }
+
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val respText = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+
+            if (code == 429) {
+                return AiCallResult.RateLimited("Free-tier rate limit hit (HTTP 429) — falling back locally", 60_000L)
+            }
+            if (code !in 200..299) {
+                val errMsg = runCatching {
+                    JSONObject(respText).optJSONObject("error")?.optString("message").orEmpty()
+                }.getOrDefault("")
+                return AiCallResult.Error(
+                    if (errMsg.isNotBlank()) "HTTP $code: ${errMsg.take(120)}" else "HTTP $code error"
+                )
+            }
+
+            val root = JSONObject(respText)
+            val candidates = root.optJSONArray("candidates")
+                ?: return AiCallResult.Error("No candidates returned")
+            if (candidates.length() == 0) return AiCallResult.Error("Empty AI response")
+            val contentParts = candidates.getJSONObject(0)
+                .optJSONObject("content")
+                ?.optJSONArray("parts")
+                ?: return AiCallResult.Error("No text parts in AI response")
+
+            val textBuilder = StringBuilder()
+            for (i in 0 until contentParts.length()) {
+                val t = contentParts.getJSONObject(i).optString("text", "")
+                if (t.isNotEmpty()) textBuilder.append(t)
+            }
+            val finalStr = textBuilder.toString().trim()
+            if (finalStr.isEmpty()) AiCallResult.Error("Empty text in AI response")
+            else AiCallResult.Success(finalStr)
+        } catch (t: Throwable) {
+            AiCallResult.Error(t.message?.take(100) ?: t.javaClass.simpleName)
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    private fun encodeScaledJpegBase64(src: Bitmap): String? {
+        return runCatching {
+            val w = src.width
+            val h = src.height
+            if (w <= 0 || h <= 0) return null
+            val maxDim = max(w, h)
+            val scaled = if (maxDim > MAX_IMAGE_DIM) {
+                val scale = MAX_IMAGE_DIM.toFloat() / maxDim.toFloat()
+                Bitmap.createScaledBitmap(
+                    src,
+                    (w * scale).roundToInt().coerceAtLeast(1),
+                    (h * scale).roundToInt().coerceAtLeast(1),
+                    true
+                )
+            } else {
+                src
+            }
+            try {
+                val out = ByteArrayOutputStream()
+                scaled.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
+                Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+            } finally {
+                if (scaled !== src) scaled.recycle()
+            }
+        }.getOrNull()
+    }
+}

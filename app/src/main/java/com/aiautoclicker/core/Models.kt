@@ -10,7 +10,8 @@ enum class AutomationState {
 
 enum class AutomationMode {
     OCR_MATCH,
-    MACRO
+    MACRO,
+    AI_SMART_CLICK
 }
 
 enum class AppRunMode {
@@ -183,13 +184,20 @@ data class AppSettings(
     val adMonitorY: Int = -1,
     val autoSwitchOnAd: Boolean = true,
     val runMode: AppRunMode = AppRunMode.BOTH_AUTO,
-    val settingsSchemaVersion: Int = 4,
+    val aiEnabled: Boolean = false,
+    val aiVerifyAds: Boolean = true,
+    val aiModelId: String = DEFAULT_AI_MODEL,
+    val aiMinCooldownSec: Int = 4,
+    val aiDailyCallLimit: Int = 250,
+    val aiSmartClickPrompt: String = "",
+    val settingsSchemaVersion: Int = 5,
     val activeMacroId: String? = null,
     val activeMode: AutomationMode = AutomationMode.OCR_MATCH,
     val lastTargetText: String = "",
     val tapDurationMs: Long = 45L
 ) {
     companion object {
+        const val DEFAULT_AI_MODEL: String = "gemini-3.5-flash-lite"
         val DEFAULT_TOOLBAR_ORDER: List<String> = listOf(
             "play", "stop", "area", "point", "macro", "skip", "settings", "hide", "exit"
         )

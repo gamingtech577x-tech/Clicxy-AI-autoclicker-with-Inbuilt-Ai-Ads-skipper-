@@ -65,6 +65,12 @@ object RuntimeState {
     private val _adGuardWatching = MutableStateFlow(false)
     val adGuardWatching: StateFlow<Boolean> = _adGuardWatching.asStateFlow()
 
+    private val _aiStatusSummary = MutableStateFlow("AI Off (local mode)")
+    val aiStatusSummary: StateFlow<String> = _aiStatusSummary.asStateFlow()
+
+    private val _aiCallsToday = MutableStateFlow(0)
+    val aiCallsToday: StateFlow<Int> = _aiCallsToday.asStateFlow()
+
     fun setAdDetectedActive(active: Boolean) {
         _adDetectedActive.value = active
     }
@@ -75,6 +81,14 @@ object RuntimeState {
 
     fun setAdGuardWatching(watching: Boolean) {
         _adGuardWatching.value = watching
+    }
+
+    fun setAiStatusSummary(summary: String) {
+        _aiStatusSummary.value = summary
+    }
+
+    fun setAiCallsToday(count: Int) {
+        _aiCallsToday.value = count
     }
 
     /**

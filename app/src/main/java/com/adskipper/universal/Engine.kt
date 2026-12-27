@@ -76,6 +76,9 @@ object Engine {
     private var lastTapSig: IntArray? = null
     private var lastFrameSeq = -1L
     private var adConfirmCount = 0
+    private var lastAiSig: IntArray? = null
+    private var aiNotAdSig: IntArray? = null
+    private var lastAiVerdict: com.aiautoclicker.ai.AiAdVerdict? = null
     private var cache: Cache? = null
     private val history = HashMap<String, TapRec>()
     private var lastBlock: String? = null
@@ -148,6 +151,9 @@ object Engine {
         lastTapSig = null
         lastFrameSeq = -1L
         adConfirmCount = 0
+        lastAiSig = null
+        aiNotAdSig = null
+        lastAiVerdict = null
         cache = null
         history.clear()
         lastBlock = null
@@ -391,6 +397,15 @@ object Engine {
         val needHeavy = (settings.autoSkipUseOcr || settings.autoSkipUseTemplateMatching) &&
             (session != null || accAd.score >= 0.2f || now < hotUntil || now - lastHeavyAt >= Prefs.idleMs)
 
+        var aiVetoed = false
+        var aiConfirmedAd = false
+        var aiCountdown = false
+        var aiFallbackLocal = true
+        var aiWaitingCooldown = false
+        val aiKeyStore = com.aiautoclicker.AiAutoClickerApp.instance.aiKeyStore
+        val aiLimiter = com.aiautoclicker.AiAutoClickerApp.instance.aiRateLimiter
+        val aiReady = settings.aiEnabled && settings.aiVerifyAds && aiKeyStore.hasApiKey()
+
         if (needHeavy) {
             if (capSvc == null || !RuntimeState.screenCaptureActive.value) {
                 if (!warnedNoFrame) {
@@ -491,6 +506,110 @@ object Engine {
                                 countdownActive = adResult.countdown
                             )
                             cands = cands + c.ocr.cands + verified + customVisual
+
+                            // ---- Layer 3d: Free Gemini Vision AI Ad Judge + Skip Grounding ----
+                            if (aiReady) {
+                                val sameVetoed = aiNotAdSig?.let { sigDiff(s, it) < 6.0f } == true
+                                val sameAsLastAi = lastAiSig?.let { sigDiff(s, it) < 5.0f } == true
+                                val prevWait = lastAiVerdict?.action == "wait"
+                                val shouldQueryAi = when {
+                                    session == null && sameVetoed -> false
+                                    session == null && adResult.score >= 0.40f -> true
+                                    session != null && (!sameAsLastAi || prevWait) -> true
+                                    else -> false
+                                }
+                                if (sameVetoed && session == null) {
+                                    aiVetoed = true
+                                    aiFallbackLocal = false
+                                } else if (shouldQueryAi) {
+                                    val wallNow = System.currentTimeMillis()
+                                    val gate = aiLimiter.canCall(
+                                        wallNow,
+                                        settings.aiMinCooldownSec,
+                                        aiKeyStore.getCallsToday(),
+                                        settings.aiDailyCallLimit
+                                    )
+                                    if (gate != null) {
+                                        if (gate == "Cooldown") {
+                                            aiWaitingCooldown = true
+                                            aiFallbackLocal = false
+                                        } else {
+                                            RuntimeState.setAiStatusSummary("AI paused: $gate")
+                                            aiFallbackLocal = true
+                                        }
+                                    } else {
+                                        aiFallbackLocal = false
+                                        RuntimeState.setAiStatusSummary("AI checking screen...")
+                                        val res = com.aiautoclicker.ai.GeminiVisionClient.analyzeAdScreen(
+                                            bitmap = cap.bitmap,
+                                            apiKey = aiKeyStore.getApiKey(),
+                                            modelId = settings.aiModelId
+                                        )
+                                        when (res) {
+                                            is com.aiautoclicker.ai.AiCallResult.Success -> {
+                                                val v = res.value
+                                                aiKeyStore.recordCall()
+                                                aiLimiter.markCalled(wallNow)
+                                                lastAiSig = s
+                                                lastAiVerdict = v
+                                                if (!v.isFullscreenAd && v.confidence >= 0.55f) {
+                                                    aiNotAdSig = s
+                                                    aiVetoed = true
+                                                    RuntimeState.setAiStatusSummary("AI: Not an ad (${v.reason})")
+                                                    DebugLog.add("AI VETO (not ad, conf=${"%.2f".format(v.confidence)}): ${v.reason}")
+                                                } else if (v.isFullscreenAd) {
+                                                    aiNotAdSig = null
+                                                    aiConfirmedAd = true
+                                                    aiCountdown = v.countdownActive
+                                                    adResult = AdContext.Result(
+                                                        maxOf(adResult.score, v.confidence.coerceAtLeast(0.80f)),
+                                                        adResult.reasons + "AI:${v.adType}",
+                                                        adResult.countdown || v.countdownActive
+                                                    )
+                                                    val pt = v.toPixelPoint(sw, sh)
+                                                    if (v.action == "tap" && !v.countdownActive && pt != null) {
+                                                        val half = (24 * App.instance.resources.displayMetrics.density).toInt().coerceAtLeast(18)
+                                                        val rect = Rect(
+                                                            (pt.first - half).coerceAtLeast(0),
+                                                            (pt.second - half).coerceAtLeast(0),
+                                                            (pt.first + half).coerceAtMost(sw - 1),
+                                                            (pt.second + half).coerceAtMost(sh - 1)
+                                                        )
+                                                        cands = cands + Candidate(
+                                                            Source.VISUAL,
+                                                            v.label.ifBlank { "AI Skip" },
+                                                            rect,
+                                                            v.confidence.coerceAtLeast(0.88f),
+                                                            note = "gemini ai"
+                                                        )
+                                                        RuntimeState.setAiStatusSummary("AI: Ad (${v.adType}) → Tap ${v.label}")
+                                                        DebugLog.add("AI AD + TAP '${v.label}' @(${pt.first},${pt.second}) conf=${"%.2f".format(v.confidence)} — ${v.reason}")
+                                                    } else {
+                                                        RuntimeState.setAiStatusSummary(
+                                                            if (v.countdownActive) "AI: Ad countdown — waiting"
+                                                            else "AI: Ad (${v.adType}) — ${v.reason}"
+                                                        )
+                                                        DebugLog.add("AI AD (${v.adType}, wait=${v.countdownActive}): ${v.reason}")
+                                                    }
+                                                } else {
+                                                    aiFallbackLocal = true
+                                                }
+                                            }
+                                            is com.aiautoclicker.ai.AiCallResult.RateLimited -> {
+                                                aiLimiter.markRateLimited(wallNow, res.retryAfterMs)
+                                                RuntimeState.setAiStatusSummary("AI 429 — local fallback (60s)")
+                                                DebugLog.add("AI rate limited: ${res.message}")
+                                                aiFallbackLocal = true
+                                            }
+                                            is com.aiautoclicker.ai.AiCallResult.Error -> {
+                                                RuntimeState.setAiStatusSummary("AI err: ${res.message.take(36)}")
+                                                DebugLog.add("AI error (local fallback): ${res.message}")
+                                                aiFallbackLocal = true
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             logOcr(c)
                         }
                     } finally {
@@ -516,15 +635,38 @@ object Engine {
         val existing = session
         val s: Session
         if (existing == null) {
-            if (ad >= 0.60f && now >= cooldownUntil) {
-                adConfirmCount++
-                if (adConfirmCount < 2) {
-                    hotUntil = max(hotUntil, now + 2500L)
-                    RuntimeState.setAdDetectedActive(false)
-                    setStatus("Confirming ad (${adConfirmCount}/2)...")
-                    notifyChanged()
-                    return Prefs.activeMs
+            if (aiVetoed) {
+                adConfirmCount = 0
+                RuntimeState.setAdDetectedActive(false)
+                setStatus(
+                    if (isAutoGuardMode) "Standby — AI verified normal app" else "Monitoring — AI verified normal app"
+                )
+                notifyChanged()
+                return 1000L
+            }
+            if (aiWaitingCooldown && !aiConfirmedAd) {
+                adConfirmCount = 0
+                RuntimeState.setAdDetectedActive(false)
+                setStatus("Verifying screen with AI...")
+                notifyChanged()
+                return 900L
+            }
+            val startSession = when {
+                aiConfirmedAd && now >= cooldownUntil -> true
+                (!aiReady || aiFallbackLocal) && ad >= 0.60f && now >= cooldownUntil -> {
+                    adConfirmCount++
+                    if (adConfirmCount < 2) {
+                        hotUntil = max(hotUntil, now + 2500L)
+                        RuntimeState.setAdDetectedActive(false)
+                        setStatus("Confirming ad (${adConfirmCount}/2)...")
+                        notifyChanged()
+                        return Prefs.activeMs
+                    }
+                    true
                 }
+                else -> false
+            }
+            if (startSession) {
                 adConfirmCount = 0
                 s = Session(now)
                 session = s
@@ -535,9 +677,9 @@ object Engine {
                     scope.launch {
                         runCatching { com.aiautoclicker.AiAutoClickerApp.instance.automationEngine.pauseForAd() }
                     }
-                    DebugLog.add("AD CONFIRMED score=${"%.2f".format(ad)} — pausing Auto Clicker (${adResult.reasons.joinToString()})")
+                    DebugLog.add("AD CONFIRMED (${if (aiConfirmedAd) "Gemini AI" else "score=${"%.2f".format(ad)}"}) — pausing Auto Clicker")
                 } else {
-                    DebugLog.add("AD CONFIRMED score=${"%.2f".format(ad)} (${adResult.reasons.joinToString()})")
+                    DebugLog.add("AD CONFIRMED (${if (aiConfirmedAd) "Gemini AI" else "score=${"%.2f".format(ad)}"})")
                 }
                 notifyChanged()
             } else {
@@ -557,6 +699,10 @@ object Engine {
         } else {
             adConfirmCount = 0
             s = existing
+            if (aiVetoed) {
+                finishSession(s)
+                return 1000L
+            }
             RuntimeState.setAdDetectedActive(true)
             if (scannedHeavy || capSvc == null || !RuntimeState.screenCaptureActive.value) {
                 if (ad < 0.2f && !adResult.countdown && !sticky(now)) s.lowScans++ else s.lowScans = 0
@@ -577,11 +723,11 @@ object Engine {
         }
 
         // ---- Layer 4: decide ----
-        val verdict = Decision.evaluate(cands, ad, Prefs.threshold, countdownActive = adResult.countdown)
+        val verdict = Decision.evaluate(cands, ad, Prefs.threshold, countdownActive = adResult.countdown || aiCountdown)
         logVerdict(verdict, ad)
         val chosen = verdict.chosen
         if (chosen == null) {
-            val waiting = adResult.countdown || cands.any { it.pending }
+            val waiting = adResult.countdown || aiCountdown || cands.any { it.pending }
             setStatus(
                 if (waiting) "Ad detected - waiting for Skip button" else "Ad detected - looking for a safe dismiss control",
                 AutoSkipStatus.CANDIDATE_FOUND
@@ -749,6 +895,8 @@ object Engine {
         }
         session = null
         adConfirmCount = 0
+        lastAiSig = null
+        lastAiVerdict = null
         RuntimeState.setAdDetectedActive(false)
         history.clear()
         hotUntil = 0L
@@ -765,6 +913,8 @@ object Engine {
         DebugLog.add("Ad session ended: $reason. Pausing ad detection for 10s" + if (bothAuto) " & resuming Auto Clicker" else "")
         session = null
         adConfirmCount = 0
+        lastAiSig = null
+        lastAiVerdict = null
         RuntimeState.setAdDetectedActive(false)
         history.clear()
         cooldownUntil = now + 10_000L

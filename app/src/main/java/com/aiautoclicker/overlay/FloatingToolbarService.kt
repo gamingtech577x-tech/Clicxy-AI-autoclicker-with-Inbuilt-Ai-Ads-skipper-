@@ -236,6 +236,16 @@ class FloatingToolbarService : Service() {
             }
         }
         serviceScope.launch {
+            RuntimeState.aiStatusSummary.collectLatest { _ ->
+                refreshAdMonitorUi()
+            }
+        }
+        serviceScope.launch {
+            RuntimeState.aiCallsToday.collectLatest { _ ->
+                refreshAdMonitorUi()
+            }
+        }
+        serviceScope.launch {
             RuntimeState.settings.collectLatest { settings ->
                 updatePlayPauseUi(RuntimeState.automationState.value, RuntimeState.pausedForAd.value)
                 updateSkipUi(settings.autoSkipEnabled, RuntimeState.adDetectedActive.value)
@@ -623,7 +633,13 @@ class FloatingToolbarService : Service() {
             mode == AppRunMode.SKIPPER_ONLY && st == com.adskipper.universal.EngineState.RUNNING -> "MONITORING • ${eng.status}"
             else -> eng.status
         }
-        adMonitorStats?.text = "Ads ${eng.adsDetected} • Taps ${eng.taps} • Closed ${eng.dismissed} • Scans ${eng.scans}"
+        val settings = RuntimeState.settings.value
+        val aiSuffix = if (settings.aiEnabled) {
+            " • AI ${RuntimeState.aiCallsToday.value}/${settings.aiDailyCallLimit}"
+        } else {
+            ""
+        }
+        adMonitorStats?.text = "Ads ${eng.adsDetected} • Taps ${eng.taps} • Closed ${eng.dismissed} • Scans ${eng.scans}$aiSuffix"
 
         val isRunning = st != com.adskipper.universal.EngineState.STOPPED
         adMonitorSkipBtn?.text = if (isRunning) "OFF" else "SKIP"
@@ -1272,6 +1288,7 @@ class FloatingToolbarService : Service() {
         }
 
         val needsCapture = settings.activeMode == AutomationMode.OCR_MATCH ||
+            settings.activeMode == AutomationMode.AI_SMART_CLICK ||
             (settings.runMode == AppRunMode.BOTH_AUTO && settings.autoSwitchOnAd) ||
             (settings.activeMode == AutomationMode.MACRO && hasEnabledOcrAction())
 

@@ -41,7 +41,17 @@ class AppRepository(context: Context) {
             toolbarOrder = cleanOrder
         )
         val rawRunMode = parsed.runMode as AppRunMode?
-        var migrated = base.copy(runMode = rawRunMode ?: AppRunMode.BOTH_AUTO)
+        val rawActiveMode = parsed.activeMode as AutomationMode?
+        val rawModel = (parsed.aiModelId as String?)?.trim().orEmpty().ifBlank { AppSettings.DEFAULT_AI_MODEL }
+        val rawPrompt = (parsed.aiSmartClickPrompt as String?) ?: ""
+        var migrated = base.copy(
+            runMode = rawRunMode ?: AppRunMode.BOTH_AUTO,
+            activeMode = rawActiveMode ?: AutomationMode.OCR_MATCH,
+            aiModelId = rawModel,
+            aiMinCooldownSec = parsed.aiMinCooldownSec.coerceIn(2, 60),
+            aiDailyCallLimit = parsed.aiDailyCallLimit.coerceIn(20, 2000),
+            aiSmartClickPrompt = rawPrompt
+        )
         if (parsed.settingsSchemaVersion < 2) {
             migrated = migrated.copy(
                 showAdMonitor = true,
@@ -60,6 +70,16 @@ class AppRepository(context: Context) {
                 runMode = rawRunMode ?: AppRunMode.BOTH_AUTO,
                 autoSwitchOnAd = (rawRunMode ?: AppRunMode.BOTH_AUTO) == AppRunMode.BOTH_AUTO,
                 settingsSchemaVersion = 4
+            )
+        }
+        if (parsed.settingsSchemaVersion < 5) {
+            migrated = migrated.copy(
+                aiEnabled = false,
+                aiVerifyAds = true,
+                aiModelId = rawModel,
+                aiMinCooldownSec = 4,
+                aiDailyCallLimit = 250,
+                settingsSchemaVersion = 5
             )
         }
         return migrated

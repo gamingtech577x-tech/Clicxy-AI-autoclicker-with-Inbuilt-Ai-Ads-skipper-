@@ -124,6 +124,13 @@ class MainActivity : AppCompatActivity() {
 
         binding.btnModeOcr.setOnClickListener { setMode(AutomationMode.OCR_MATCH) }
         binding.btnModeMacro.setOnClickListener { setMode(AutomationMode.MACRO) }
+        binding.btnModeAi.setOnClickListener { setMode(AutomationMode.AI_SMART_CLICK) }
+        binding.btnSaveAiGoal.setOnClickListener {
+            val goal = binding.etAiClickGoal.text.toString().trim()
+            val updated = AiAutoClickerApp.instance.repository.updateSettings { it.copy(aiSmartClickPrompt = goal) }
+            RuntimeState.setSettings(updated)
+            Toast.makeText(this, "AI goal saved", Toast.LENGTH_SHORT).show()
+        }
 
         // Enable Menu MUST show the floating toolbar ONLY — never open area selection or start clicking!
         binding.btnEnableMenu.setOnClickListener {
@@ -282,10 +289,29 @@ class MainActivity : AppCompatActivity() {
                     AppRunMode.BOTH_AUTO -> "Run Mode: Both (Auto-Switch on Ad)"
                 }
 
-                val ocrActive = settings.activeMode == AutomationMode.OCR_MATCH
-                styleBtn(binding.btnModeOcr, ocrActive)
-                styleBtn(binding.btnModeMacro, !ocrActive)
+                styleBtn(binding.btnModeOcr, settings.activeMode == AutomationMode.OCR_MATCH)
+                styleBtn(binding.btnModeMacro, settings.activeMode == AutomationMode.MACRO)
+                styleBtn(binding.btnModeAi, settings.activeMode == AutomationMode.AI_SMART_CLICK)
+                binding.cardAiSmartGoal.visibility =
+                    if (settings.activeMode == AutomationMode.AI_SMART_CLICK) View.VISIBLE else View.GONE
+                if (!binding.etAiClickGoal.hasFocus() && binding.etAiClickGoal.text.toString() != settings.aiSmartClickPrompt) {
+                    binding.etAiClickGoal.setText(settings.aiSmartClickPrompt)
+                }
+                binding.tvAiCallsMain.text = "${RuntimeState.aiCallsToday.value}/${settings.aiDailyCallLimit} today"
                 binding.tvTestModeBadge.visibility = if (settings.ocrTestMode || settings.autoSkipTestMode) View.VISIBLE else View.GONE
+            }
+        }
+
+        lifecycleScope.launch {
+            RuntimeState.aiStatusSummary.collectLatest { summary ->
+                binding.tvAiStatusMain.text = summary
+            }
+        }
+
+        lifecycleScope.launch {
+            RuntimeState.aiCallsToday.collectLatest { count ->
+                val limit = RuntimeState.settings.value.aiDailyCallLimit
+                binding.tvAiCallsMain.text = "$count/$limit today"
             }
         }
 

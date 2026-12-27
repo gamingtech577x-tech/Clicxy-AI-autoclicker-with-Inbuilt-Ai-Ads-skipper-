@@ -10,14 +10,18 @@ import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
 import com.aiautoclicker.AiAutoClickerApp
 import com.aiautoclicker.R
+import com.aiautoclicker.ai.AiCallResult
+import com.aiautoclicker.ai.GeminiVisionClient
 import com.aiautoclicker.core.AppSettings
 import com.aiautoclicker.core.RuntimeState
 import com.aiautoclicker.core.ToolbarLayout
 import com.aiautoclicker.databinding.ActivitySettingsBinding
 import com.aiautoclicker.util.DisplayHelper
 import com.aiautoclicker.util.applySystemBarInsets
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 class SettingsActivity : AppCompatActivity() {
@@ -36,7 +40,8 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun bindFromCurrentSettings() {
-        val s = AiAutoClickerApp.instance.repository.loadSettings()
+        val app = AiAutoClickerApp.instance
+        val s = app.repository.loadSettings()
 
         val fuzzy = s.ocrFuzzyThreshold.coerceIn(60, 100)
         binding.sbFuzzyThreshold.progress = fuzzy - 60
@@ -66,11 +71,38 @@ class SettingsActivity : AppCompatActivity() {
         binding.sbTapDuration.progress = ((tapMs - 20L) / 10L).toInt()
         binding.tvTapDuration.text = "Tap duration: $tapMs ms"
 
+        binding.swAiEnabled.isChecked = s.aiEnabled
+        binding.swAiVerifyAds.isChecked = s.aiVerifyAds
+        binding.etAiApiKey.setText(if (app.aiKeyStore.hasApiKey()) app.aiKeyStore.getApiKey() else "")
+        binding.etAiModelId.setText(s.aiModelId.ifBlank { AppSettings.DEFAULT_AI_MODEL })
+        val cd = s.aiMinCooldownSec.coerceIn(2, 30)
+        binding.sbAiCooldown.progress = cd - 2
+        binding.tvAiCooldown.text = "Min cooldown between AI calls: $cd s"
+        val lim = s.aiDailyCallLimit.coerceIn(20, 1000)
+        binding.sbAiDailyLimit.progress = ((lim - 20) / 10).coerceIn(0, 98)
+        binding.tvAiDailyLimit.text = "Daily free-tier safety limit: $lim calls"
+        refreshAiStatusLabel()
+
         renderToolbarOrder(s.toolbarOrder)
     }
 
+    private fun refreshAiStatusLabel(customNote: String? = null) {
+        val app = AiAutoClickerApp.instance
+        val s = RuntimeState.settings.value
+        val calls = app.aiKeyStore.getCallsToday()
+        val hasKey = app.aiKeyStore.hasApiKey()
+        val note = customNote ?: when {
+            !hasKey -> "Key not set"
+            !s.aiEnabled -> "AI Off (key saved)"
+            else -> "Ready (${s.aiModelId})"
+        }
+        binding.tvAiStatusSettings.text = "Today: $calls / ${s.aiDailyCallLimit} • $note"
+        RuntimeState.setAiStatusSummary(if (hasKey && s.aiEnabled) note else if (!hasKey) "AI Key missing (local mode)" else "AI Off (local mode)")
+    }
+
     private fun bindListeners() {
-        val repo = AiAutoClickerApp.instance.repository
+        val app = AiAutoClickerApp.instance
+        val repo = app.repository
 
         binding.sbFuzzyThreshold.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
@@ -151,10 +183,115 @@ class SettingsActivity : AppCompatActivity() {
             override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
         })
 
+        binding.swAiEnabled.setOnCheckedChangeListener { _, checked ->
+            RuntimeState.setSettings(repo.updateSettings { it.copy(aiEnabled = checked) })
+            refreshAiStatusLabel()
+        }
+
+        binding.swAiVerifyAds.setOnCheckedChangeListener { _, checked ->
+            RuntimeState.setSettings(repo.updateSettings { it.copy(aiVerifyAds = checked) })
+            refreshAiStatusLabel()
+        }
+
+        binding.btnSaveAiKey.setOnClickListener {
+            val key = binding.etAiApiKey.text.toString().trim()
+            if (key.isEmpty()) {
+                Toast.makeText(this, "Paste a Google AI Studio API key first", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            app.aiKeyStore.saveApiKey(key)
+            app.aiRateLimiter.reset()
+            refreshAiStatusLabel("Key saved (encrypted)")
+            Toast.makeText(this, "API key encrypted & saved", Toast.LENGTH_SHORT).show()
+        }
+
+        binding.btnClearAiKey.setOnClickListener {
+            app.aiKeyStore.clearApiKey()
+            binding.etAiApiKey.setText("")
+            app.aiRateLimiter.reset()
+            RuntimeState.setSettings(repo.updateSettings { it.copy(aiEnabled = false) })
+            binding.swAiEnabled.isChecked = false
+            refreshAiStatusLabel("Key cleared")
+            Toast.makeText(this, "API key removed", Toast.LENGTH_SHORT).show()
+        }
+
+        binding.btnSaveAiModel.setOnClickListener {
+            val model = binding.etAiModelId.text.toString().trim().ifBlank { AppSettings.DEFAULT_AI_MODEL }
+            binding.etAiModelId.setText(model)
+            RuntimeState.setSettings(repo.updateSettings { it.copy(aiModelId = model) })
+            refreshAiStatusLabel("Model set to $model")
+            Toast.makeText(this, "AI model set to $model", Toast.LENGTH_SHORT).show()
+        }
+
+        binding.btnTestAiKey.setOnClickListener {
+            val typedKey = binding.etAiApiKey.text.toString().trim().ifBlank { app.aiKeyStore.getApiKey() }
+            val model = binding.etAiModelId.text.toString().trim().ifBlank { AppSettings.DEFAULT_AI_MODEL }
+            if (typedKey.isEmpty()) {
+                Toast.makeText(this, "Enter an API key first", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            binding.btnTestAiKey.isEnabled = false
+            binding.tvAiStatusSettings.text = "Testing connection to $model..."
+            lifecycleScope.launch {
+                val res = GeminiVisionClient.testConnection(typedKey, model)
+                binding.btnTestAiKey.isEnabled = true
+                when (res) {
+                    is AiCallResult.Success -> {
+                        app.aiKeyStore.saveApiKey(typedKey)
+                        app.aiKeyStore.recordCall()
+                        app.aiRateLimiter.reset()
+                        RuntimeState.setSettings(repo.updateSettings { it.copy(aiModelId = model) })
+                        refreshAiStatusLabel("✓ ${res.value}")
+                        Toast.makeText(this@SettingsActivity, "Gemini connected!", Toast.LENGTH_SHORT).show()
+                    }
+                    is AiCallResult.RateLimited -> {
+                        refreshAiStatusLabel("429 Rate limited (try in 60s)")
+                        Toast.makeText(this@SettingsActivity, res.message, Toast.LENGTH_LONG).show()
+                    }
+                    is AiCallResult.Error -> {
+                        refreshAiStatusLabel("Error: ${res.message.take(40)}")
+                        Toast.makeText(this@SettingsActivity, res.message, Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }
+
+        binding.sbAiCooldown.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                val sec = 2 + progress
+                binding.tvAiCooldown.text = "Min cooldown between AI calls: $sec s"
+                if (fromUser) {
+                    RuntimeState.setSettings(repo.updateSettings { it.copy(aiMinCooldownSec = sec) })
+                }
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+        })
+
+        binding.sbAiDailyLimit.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                val lim = 20 + progress * 10
+                binding.tvAiDailyLimit.text = "Daily free-tier safety limit: $lim calls"
+                if (fromUser) {
+                    RuntimeState.setSettings(repo.updateSettings { it.copy(aiDailyCallLimit = lim) })
+                    refreshAiStatusLabel()
+                }
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+        })
+
+        binding.btnResetAiCount.setOnClickListener {
+            app.aiKeyStore.resetDailyCount()
+            app.aiRateLimiter.reset()
+            refreshAiStatusLabel("Counter reset")
+            Toast.makeText(this, "Daily AI counter reset", Toast.LENGTH_SHORT).show()
+        }
+
         binding.btnResetSettings.setOnClickListener {
             AlertDialog.Builder(this)
                 .setTitle("Reset Settings?")
-                .setMessage("Restore default OCR (99% threshold), Auto Skip, and toolbar settings? Saved areas and macros will be kept.")
+                .setMessage("Restore default OCR (99% threshold), Auto Skip, AI, and toolbar settings? Saved areas, macros, and your encrypted API key will be kept.")
                 .setPositiveButton("Reset") { _, _ ->
                     val defaults = AppSettings()
                     repo.saveSettings(defaults)

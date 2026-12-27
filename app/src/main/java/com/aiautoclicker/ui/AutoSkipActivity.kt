@@ -383,6 +383,17 @@ class AutoSkipActivity : AppCompatActivity() {
                 renderReferences(refs)
             }
         }
+        lifecycleScope.launch {
+            RuntimeState.aiStatusSummary.collectLatest { summary ->
+                val s = RuntimeState.settings.value
+                val calls = RuntimeState.aiCallsToday.value
+                binding.tvSkipDetail.text = if (s.aiEnabled) {
+                    "$summary  •  Calls today: $calls/${s.aiDailyCallLimit}"
+                } else {
+                    "Shares screen capture with Auto Clicker. Enable free Gemini Vision AI in Settings to stop fake ads using human-like vision."
+                }
+            }
+        }
     }
 
     private fun updateRegionLabel(hasCustom: Boolean) {

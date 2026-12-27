@@ -1,7 +1,10 @@
 package com.aiautoclicker
 
 import android.app.Application
+import com.aiautoclicker.ai.AiKeyStore
+import com.aiautoclicker.ai.AiRateLimiter
 import com.aiautoclicker.core.AppRepository
+import com.aiautoclicker.core.AppRunMode
 import com.aiautoclicker.core.RuntimeState
 import com.aiautoclicker.service.AutomationEngine
 
@@ -13,11 +16,17 @@ class AiAutoClickerApp : Application() {
     lateinit var automationEngine: AutomationEngine
         private set
 
+    lateinit var aiKeyStore: AiKeyStore
+        private set
+
+    val aiRateLimiter: AiRateLimiter = AiRateLimiter()
+
     override fun onCreate() {
         super.onCreate()
         instance = this
         com.adskipper.universal.App.init(this)
         repository = AppRepository(this)
+        aiKeyStore = AiKeyStore(this)
 
         // Hydrate shared RuntimeState from persisted local storage.
         // Note: toolbar visibility is NEVER automatically enabled on launch!
@@ -28,9 +37,17 @@ class AiAutoClickerApp : Application() {
         RuntimeState.setMacros(repository.loadMacros())
         RuntimeState.setSkipReferences(repository.loadSkipReferences())
         RuntimeState.setOverlayMenuVisible(false)
+        aiKeyStore.getCallsToday()
+        RuntimeState.setAiStatusSummary(
+            when {
+                !loadedSettings.aiEnabled -> "AI Off (local mode)"
+                !aiKeyStore.hasApiKey() -> "AI Key missing (local mode)"
+                else -> "AI Ready (${loadedSettings.aiModelId})"
+            }
+        )
 
         automationEngine = AutomationEngine(this, repository)
-        if (loadedSettings.autoSkipEnabled) {
+        if (loadedSettings.runMode == AppRunMode.SKIPPER_ONLY && loadedSettings.autoSkipEnabled) {
             automationEngine.startAutoSkipIfEnabled()
         }
     }

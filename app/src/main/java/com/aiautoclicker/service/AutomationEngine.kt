@@ -116,6 +116,7 @@ class AutomationEngine(
                 when (settings.activeMode) {
                     AutomationMode.MACRO -> runMacroLoop(gen, resume)
                     AutomationMode.OCR_MATCH -> runOcrLoop(gen)
+                    AutomationMode.AI_SMART_CLICK -> runAiSmartClickLoop(gen)
                 }
             } catch (_: CancellationException) {
                 // Clean cancellation
@@ -1294,6 +1295,211 @@ class AutomationEngine(
             y += stepY
         }
         return true
+    }
+
+    private suspend fun runAiSmartClickLoop(generation: Long) {
+        val app = com.aiautoclicker.AiAutoClickerApp.instance
+        val keyStore = app.aiKeyStore
+        val limiter = app.aiRateLimiter
+        var lastAiSig: IntArray? = null
+
+        RuntimeState.updateDiagnostics {
+            it.copy(
+                lastAction = "AI Smart Click",
+                statusMessage = "AI Smart Click active — waiting for screen change",
+                source = "AI"
+            )
+        }
+
+        while (RuntimeState.canExecuteTap(generation) && scope.isActive) {
+            val s = RuntimeState.settings.value
+            if (s.runMode == com.aiautoclicker.core.AppRunMode.BOTH_AUTO && RuntimeState.adDetectedActive.value) {
+                delay(400L)
+                continue
+            }
+            if (!s.aiEnabled || !keyStore.hasApiKey()) {
+                RuntimeState.setAiStatusSummary("AI Smart Click needs API key in Settings")
+                RuntimeState.updateDiagnostics {
+                    it.copy(
+                        lastAction = "Missing AI key",
+                        statusMessage = "Enable Gemini AI & save free API key in Settings",
+                        source = "AI"
+                    )
+                }
+                delay(1200L)
+                continue
+            }
+            val goal = s.aiSmartClickPrompt.trim()
+            if (goal.isEmpty()) {
+                RuntimeState.updateDiagnostics {
+                    it.copy(
+                        lastAction = "Empty AI goal",
+                        statusMessage = "Enter what AI should tap on the main screen",
+                        source = "AI"
+                    )
+                }
+                delay(1200L)
+                continue
+            }
+            val captureSvc = ScreenCaptureService.instance
+            if (captureSvc == null || !RuntimeState.screenCaptureActive.value) {
+                RuntimeState.updateDiagnostics {
+                    it.copy(
+                        lastAction = "Waiting for capture",
+                        statusMessage = "Grant screen capture permission for AI Smart Click",
+                        source = "AI"
+                    )
+                }
+                delay(800L)
+                continue
+            }
+            val cap = captureSvc.captureFrameInfo(hideOverlaysTemporarily = false)
+            if (cap == null) {
+                delay(800L)
+                continue
+            }
+            try {
+                if (isProtectedOrBlankFrame(cap.bitmap)) {
+                    delay(800L)
+                    continue
+                }
+                val sig = computeSmallSignature(cap.bitmap)
+                val sameScreen = lastAiSig?.let { signatureDiff(sig, it) < 4.0f } == true
+                if (sameScreen) {
+                    delay(700L)
+                    continue
+                }
+                val wallNow = System.currentTimeMillis()
+                val gate = limiter.canCall(wallNow, s.aiMinCooldownSec, keyStore.getCallsToday(), s.aiDailyCallLimit)
+                if (gate != null) {
+                    RuntimeState.setAiStatusSummary("AI waiting: $gate")
+                    delay(if (gate == "Cooldown") 600L else 1500L)
+                    continue
+                }
+
+                RuntimeState.setAiStatusSummary("AI analyzing screen...")
+                val res = com.aiautoclicker.ai.GeminiVisionClient.findSmartClickTarget(
+                    bitmap = cap.bitmap,
+                    userGoal = goal,
+                    apiKey = keyStore.getApiKey(),
+                    modelId = s.aiModelId
+                )
+                if (!RuntimeState.canExecuteTap(generation)) return
+
+                when (res) {
+                    is com.aiautoclicker.ai.AiCallResult.Success -> {
+                        val t = res.value
+                        keyStore.recordCall()
+                        limiter.markCalled(wallNow)
+                        lastAiSig = sig
+                        val pt = t.toPixelPoint(cap.realWidth, cap.realHeight)
+                        if (t.found && pt != null) {
+                            val (tx, ty) = pt
+                            val hitsOverlay = RuntimeState.overlayExclusionRects.value.any { it.containsPoint(tx, ty) }
+                            val rect = PixelRect(
+                                (tx - 32).coerceAtLeast(0),
+                                (ty - 32).coerceAtLeast(0),
+                                (tx + 32).coerceAtMost(cap.realWidth),
+                                (ty + 32).coerceAtMost(cap.realHeight)
+                            )
+                            RuntimeState.setHighlights(
+                                listOf(HighlightBox(rect, if (s.ocrTestMode) "TEST AI: ${t.label}" else "AI: ${t.label}", s.ocrTestMode))
+                            )
+                            if (hitsOverlay) {
+                                RuntimeState.setAiStatusSummary("AI refused (over Cliski menu)")
+                            } else if (s.ocrTestMode) {
+                                RuntimeState.setAiStatusSummary("AI TEST → ${t.label} ($tx,$ty)")
+                                RuntimeState.updateDiagnostics {
+                                    it.copy(
+                                        targetText = goal,
+                                        candidateText = t.label,
+                                        similarity = t.confidence * 100f,
+                                        tapX = tx,
+                                        tapY = ty,
+                                        isTestMode = true,
+                                        lastAction = "TEST AI ($tx, $ty)",
+                                        statusMessage = t.reason,
+                                        timestamp = System.currentTimeMillis(),
+                                        source = "AI"
+                                    )
+                                }
+                            } else {
+                                val tapped = AutoClickerAccessibilityService.instance?.performTap(
+                                    x = tx.toFloat(),
+                                    y = ty.toFloat(),
+                                    durationMs = s.tapDurationMs,
+                                    expectedGeneration = generation
+                                ) == true
+                                RuntimeState.setAiStatusSummary(if (tapped) "AI tapped '${t.label}'" else "AI tap cancelled")
+                                RuntimeState.updateDiagnostics {
+                                    it.copy(
+                                        targetText = goal,
+                                        candidateText = t.label,
+                                        similarity = t.confidence * 100f,
+                                        tapX = tx,
+                                        tapY = ty,
+                                        isTestMode = false,
+                                        lastAction = if (tapped) "AI tap ($tx, $ty)" else "Tap cancelled",
+                                        statusMessage = t.reason,
+                                        timestamp = System.currentTimeMillis(),
+                                        source = "AI"
+                                    )
+                                }
+                            }
+                        } else {
+                            RuntimeState.clearHighlights()
+                            RuntimeState.setAiStatusSummary("AI: Target not found (${t.reason})")
+                            RuntimeState.updateDiagnostics {
+                                it.copy(
+                                    targetText = goal,
+                                    candidateText = "",
+                                    similarity = 0f,
+                                    tapX = -1,
+                                    tapY = -1,
+                                    lastAction = "AI: no target",
+                                    statusMessage = t.reason,
+                                    timestamp = System.currentTimeMillis(),
+                                    source = "AI"
+                                )
+                            }
+                        }
+                    }
+                    is com.aiautoclicker.ai.AiCallResult.RateLimited -> {
+                        limiter.markRateLimited(wallNow, res.retryAfterMs)
+                        RuntimeState.setAiStatusSummary("AI 429 — paused 60s")
+                        delay(2000L)
+                    }
+                    is com.aiautoclicker.ai.AiCallResult.Error -> {
+                        RuntimeState.setAiStatusSummary("AI err: ${res.message.take(36)}")
+                        delay(1500L)
+                    }
+                }
+                delay(s.aiMinCooldownSec.coerceAtLeast(2) * 1000L)
+            } finally {
+                cap.bitmap.recycle()
+            }
+        }
+    }
+
+    private fun computeSmallSignature(bmp: Bitmap): IntArray {
+        val small = Bitmap.createScaledBitmap(bmp, 12, 24, true)
+        val px = IntArray(12 * 24)
+        small.getPixels(px, 0, 12, 0, 0, 12, 24)
+        if (small !== bmp) small.recycle()
+        val out = IntArray(px.size)
+        for (i in px.indices) {
+            val c = px[i]
+            out[i] = ((((c shr 16) and 0xFF) * 299) + (((c shr 8) and 0xFF) * 587) + ((c and 0xFF) * 114)) / 1000
+        }
+        return out
+    }
+
+    private fun signatureDiff(a: IntArray, b: IntArray): Float {
+        val n = min(a.size, b.size)
+        if (n == 0) return 0f
+        var sum = 0L
+        for (i in 0 until n) sum += abs(a[i] - b[i])
+        return sum.toFloat() / n
     }
 
     fun release() {
