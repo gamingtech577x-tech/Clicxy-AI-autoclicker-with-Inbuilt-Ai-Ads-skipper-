@@ -97,9 +97,12 @@ object DismissVerifier {
             val t = textRects.firstOrNull { overlapFraction(r, it) >= 0.35f }
             if (t != null) { quiet++; continue }
             val panel = app?.panel
+            val fx = if (sw > 0) r.centerX().toFloat() / sw else 0.5f
+            val fy = if (sh > 0) r.centerY().toFloat() / sh else 0.5f
+            val nearSheetHeaderX = panel != null && fy in 0.14f..0.58f && (fx <= 0.24f || fx >= 0.76f)
             val kind = when {
                 adScore < 0.40f -> Kind.UNRELATED
-                panel != null && panel.contains(r.centerX(), r.centerY()) -> Kind.PANEL_X
+                (panel != null && panel.contains(r.centerX(), r.centerY())) || nearSheetHeaderX -> Kind.PANEL_X
                 isCornerOrEdge(r, sw, sh) -> Kind.AD_X
                 else -> Kind.UNRELATED
             }

@@ -45,6 +45,7 @@ class MacroEditorActivity : AppCompatActivity() {
         applySystemBarInsets(binding.root)
 
         binding.btnBack.setOnClickListener { finish() }
+        binding.btnAiCreateMacro.setOnClickListener { showAiCreateMacroDialog() }
         binding.btnNewMacro.setOnClickListener { showCreateMacroDialog() }
         binding.btnRenameMacro.setOnClickListener { showRenameMacroDialog() }
         binding.btnDuplicateMacro.setOnClickListener { duplicateSelectedMacro() }
@@ -530,6 +531,163 @@ class MacroEditorActivity : AppCompatActivity() {
                 mutateActions { list ->
                     if (existing == null) list + action
                     else list.map { if (it.id == existing.id) action else it }
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun showAiCreateMacroDialog() {
+        val app = AiAutoClickerApp.instance
+        val keyStore = app.aiKeyStore
+        if (!keyStore.hasApiKey()) {
+            AlertDialog.Builder(this)
+                .setTitle("Gemini API Key Needed")
+                .setMessage("Add your free Google AI Studio API key in Settings to generate macros from prompts.")
+                .setPositiveButton("Open Settings") { _, _ ->
+                    startActivity(android.content.Intent(this, SettingsActivity::class.java))
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+            return
+        }
+
+        val pad = DisplayHelper.dpToPx(this, 14f)
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad / 2, pad, 0)
+        }
+        val hintTv = TextView(this).apply {
+            text = "Describe what the macro should do (e.g. \"Tap Next, wait 2 seconds, tap Claim, repeat 10 times\"):"
+            setTextColor(Color.parseColor("#B0A899"))
+            textSize = 11.5f
+            setPadding(0, 0, 0, DisplayHelper.dpToPx(context, 8f))
+        }
+        val etPrompt = EditText(this).apply {
+            hint = "Tap the Play button, wait 3s, tap Claim..."
+            minLines = 3
+            maxLines = 5
+            gravity = Gravity.TOP or Gravity.START
+            setTextColor(Color.parseColor("#F8F5EC"))
+            setHintTextColor(Color.parseColor("#6F6A60"))
+        }
+        val captureActive = RuntimeState.screenCaptureActive.value &&
+            com.aiautoclicker.service.ScreenCaptureService.instance != null
+        val cbAttachShot = android.widget.CheckBox(this).apply {
+            text = if (captureActive) {
+                "Attach current screen for exact coordinates"
+            } else {
+                "Attach current screen (start Screen Capture first)"
+            }
+            isEnabled = captureActive
+            isChecked = false
+            setTextColor(Color.parseColor(if (captureActive) "#F3CE6B" else "#6F6A60"))
+            textSize = 11.5f
+        }
+        container.addView(hintTv)
+        container.addView(etPrompt)
+        container.addView(cbAttachShot)
+
+        AlertDialog.Builder(this)
+            .setTitle("AI Create Macro (Free Gemini)")
+            .setView(container)
+            .setPositiveButton("Generate") { _, _ ->
+                val prompt = etPrompt.text.toString().trim()
+                if (prompt.isEmpty()) {
+                    Toast.makeText(this, "Enter a macro description first", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                val s = RuntimeState.settings.value
+                val wallNow = System.currentTimeMillis()
+                val gate = app.aiRateLimiter.canCall(
+                    wallNow,
+                    s.aiMinCooldownSec,
+                    keyStore.getCallsToday(),
+                    s.aiDailyCallLimit
+                )
+                if (gate != null && gate != "Cooldown") {
+                    Toast.makeText(this, gate, Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
+
+                binding.btnAiCreateMacro.isEnabled = false
+                binding.btnAiCreateMacro.text = "Creating..."
+                Toast.makeText(this, "Generating macro with Gemini...", Toast.LENGTH_SHORT).show()
+
+                lifecycleScope.launch {
+                    val shotBmp = if (cbAttachShot.isChecked) {
+                        com.aiautoclicker.service.ScreenCaptureService.instance
+                            ?.captureFrameInfo(hideOverlaysTemporarily = false)?.bitmap
+                    } else null
+                    val res = try {
+                        com.aiautoclicker.ai.GeminiVisionClient.generateMacroFromPrompt(
+                            userPrompt = prompt,
+                            screenshot = shotBmp,
+                            apiKey = keyStore.getApiKey(),
+                            modelId = s.aiModelId
+                        )
+                    } finally {
+                        shotBmp?.recycle()
+                    }
+                    binding.btnAiCreateMacro.isEnabled = true
+                    binding.btnAiCreateMacro.text = "AI Create"
+
+                    when (res) {
+                        is com.aiautoclicker.ai.AiCallResult.Success -> {
+                            val gm = res.value
+                            keyStore.recordCall()
+                            app.aiRateLimiter.markCalled(System.currentTimeMillis())
+                            val repeatMode = when (gm.repeatMode) {
+                                "COUNT" -> RepeatMode.COUNT
+                                "INFINITE" -> RepeatMode.INFINITE
+                                else -> RepeatMode.ONCE
+                            }
+                            val actions = gm.actions.map { a ->
+                                val t = when (a.type) {
+                                    "OCR_MATCH" -> MacroActionType.OCR_MATCH
+                                    "DELAY" -> MacroActionType.DELAY
+                                    "REPEAT" -> MacroActionType.REPEAT
+                                    else -> MacroActionType.FIXED_TAP
+                                }
+                                MacroAction(
+                                    type = t,
+                                    label = a.label,
+                                    enabled = true,
+                                    delayBeforeMs = a.delayBeforeMs,
+                                    delayAfterMs = a.delayAfterMs,
+                                    normX = a.normX,
+                                    normY = a.normY,
+                                    fixedText = a.fixedText,
+                                    durationMs = a.durationMs,
+                                    repeatCount = a.repeatCount,
+                                    repeatFromIndex = a.repeatFromIndex
+                                )
+                            }
+                            val newMacro = Macro(
+                                name = gm.name,
+                                actions = actions,
+                                repeatMode = repeatMode,
+                                repeatCount = gm.repeatCount
+                            )
+                            val repo = app.repository
+                            RuntimeState.setMacros(repo.upsertMacro(newMacro))
+                            selectedMacroId = newMacro.id
+                            RuntimeState.setSettings(repo.updateSettings { it.copy(activeMacroId = newMacro.id) })
+                            renderAll()
+                            Toast.makeText(
+                                this@MacroEditorActivity,
+                                "Created '${newMacro.name}' with ${actions.size} step(s)!",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                        is com.aiautoclicker.ai.AiCallResult.RateLimited -> {
+                            app.aiRateLimiter.markRateLimited(System.currentTimeMillis(), res.retryAfterMs)
+                            Toast.makeText(this@MacroEditorActivity, res.message, Toast.LENGTH_LONG).show()
+                        }
+                        is com.aiautoclicker.ai.AiCallResult.Error -> {
+                            Toast.makeText(this@MacroEditorActivity, "AI error: ${res.message}", Toast.LENGTH_LONG).show()
+                        }
+                    }
                 }
             }
             .setNegativeButton("Cancel", null)

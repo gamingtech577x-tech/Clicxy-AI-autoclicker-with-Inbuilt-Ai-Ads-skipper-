@@ -35,6 +35,19 @@
             android:textStyle="bold" />
 
         <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnAiCreateMacro"
+            android:layout_width="wrap_content"
+            android:layout_height="34dp"
+            android:layout_marginEnd="6dp"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:paddingHorizontal="10dp"
+            android:text="AI Create"
+            android:textColor="@color/text_on_teal"
+            android:textSize="11.5sp"
+            app:backgroundTint="@color/teal_primary" />
+
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/btnNewMacro"
             style="@style/Widget.Material3.Button.TonalButton"
             android:layout_width="wrap_content"

@@ -53,6 +53,26 @@ object AdContext {
         return null
     }
 
+    fun isLikelyPlayOverlay(
+        pkg: String,
+        texts: List<String>,
+        distinctPkgsCount: Int,
+        windowClass: String,
+        recentNonVendingApp: Boolean
+    ): Boolean {
+        if (!pkg.lowercase(Locale.ROOT).contains("vending")) return false
+        val cls = windowClass.lowercase(Locale.ROOT)
+        if (distinctPkgsCount >= 2 || cls.contains("inline") || cls.contains("bottomsheet") || cls.contains("dialog")) {
+            return true
+        }
+        val norm = texts.map { Labels.normalize(it) }.filter { it.isNotEmpty() }
+        val hasStoreNav = norm.count { it == "games" || it == "apps" || it == "books" || it == "offers" || it == "kids" } >= 3
+        if (hasStoreNav) return false
+        val hasInstall = norm.any { it == "install" || it == "install now" || it == "update" || it == "get" }
+        val hasPlayHeader = norm.any { it.contains("google play") || it.contains("rated for") || it.contains("in app purchases") || it.contains("contains ads") || it.contains("reviews") }
+        return hasInstall && hasPlayHeader && recentNonVendingApp
+    }
+
     fun score(
         texts: List<String>,
         ids: List<String>,
@@ -84,13 +104,15 @@ object AdContext {
             else if (n == "skip ad" || n == "skip ads" || n == "close ad" || n == "close ads" || n == "skip advertisement") skipLabel = true
             else if (n == "install" || n == "install now" || n == "learn more" || n == "download" || n == "play now" || n == "shop now") cta = true
         }
-        // Normal quiz/offer apps commonly show "reward", "offers", or tiny banner ads.
-        // Require strong, genuine full-screen ad signals before triggering!
-        if (adLabel) { s += 0.30f; why.add("'Ad' badge") }
-        if (sponsored) { s += 0.40f; why.add("sponsored/advertisement text") }
-        if (skipLabel) { s += 0.55f; why.add("skip/close ad text") }
+        // Small embedded banners commonly show "Ad" + "Sponsored"/"AdChoices" inside normal apps.
+        // Keep adLabel + sponsored alone below 0.60f so offline mode never falsely pauses Auto Clicker,
+        // and AI mode verifies uncertain screens before acting.
+        val hasStrongFs = isFsActivity || sdkHint || skipLabel || countdown
+        if (adLabel) { s += 0.20f; why.add("'Ad' badge") }
+        if (sponsored) { s += 0.25f; why.add("sponsored/advertisement text") }
+        if (skipLabel) { s += 0.60f; why.add("skip/close ad text") }
         if (countdown) { s += 0.45f; why.add("ad skip countdown") }
-        if (cta && (adLabel || sponsored || skipLabel || countdown || sdkHint || isFsActivity)) {
+        if (cta && hasStrongFs) {
             s += 0.15f; why.add("install/learn-more button")
         }
         if (ids.any { idAd.containsMatchIn(it.lowercase(Locale.ROOT)) }) { s += 0.35f; why.add("fullscreen ad view id") }

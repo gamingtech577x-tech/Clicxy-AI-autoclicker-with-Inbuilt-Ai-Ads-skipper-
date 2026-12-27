@@ -11,7 +11,7 @@ object Safety {
         "try free", "try now", "start free trial",
         "mute", "unmute", "sound", "sound on", "sound off", "volume", "audio",
         "info", "information", "about this ad", "why this ad", "feedback", "report",
-        "pause", "play", "replay", "share", "like", "comment", "follow", "more", "menu", "settings"
+        "pause", "play", "replay", "share", "like", "comment", "follow", "more", "menu", "settings", "search"
     )
     private val logged = HashSet<String>()
 

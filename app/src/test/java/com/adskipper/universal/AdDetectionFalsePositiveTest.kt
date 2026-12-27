@@ -75,4 +75,56 @@ class AdDetectionFalsePositiveTest {
         )
         assertTrue("Expected score >= 0.60f for AdActivity, got ${res2.score}", res2.score >= 0.60f)
     }
+
+    @Test
+    fun bannerAdAloneStaysBelowOfflineConfirmThreshold() {
+        val res = AdContext.score(
+            texts = listOf("Ad", "Sponsored", "AdChoices", "Install", "My Quiz"),
+            ids = emptyList(),
+            sdkHint = false,
+            windowClass = "android.widget.FrameLayout",
+            countdown = false,
+            sticky = false
+        )
+        assertTrue(
+            "Expected banner-only score < 0.60f (uncertain zone), got ${res.score} (${res.reasons})",
+            res.score < 0.60f
+        )
+    }
+
+    @Test
+    fun detectsPlayStoreInlineOverlayButIgnoresFullPlayStoreApp() {
+        val overlayTexts = listOf(
+            "Google Play",
+            "NAVER WEBTOON",
+            "WEBTOON: Manga, Comics, Manhwa",
+            "3.8",
+            "4M reviews",
+            "Rated for 12+",
+            "Install",
+            "Contains ads • In-app purchases"
+        )
+        assertTrue(
+            AdContext.isLikelyPlayOverlay(
+                pkg = "com.android.vending",
+                texts = overlayTexts,
+                distinctPkgsCount = 1,
+                windowClass = "android.widget.FrameLayout",
+                recentNonVendingApp = true
+            )
+        )
+        assertFalse(
+            AdContext.isLikelyPlayOverlay(
+                pkg = "com.android.vending",
+                texts = listOf("Games", "Apps", "Books", "Offers", "Install"),
+                distinctPkgsCount = 1,
+                windowClass = "android.widget.FrameLayout",
+                recentNonVendingApp = true
+            )
+        )
+        assertEquals(
+            null,
+            AdContext.blockReason("com.android.vending", "google play install", playOverlay = true)
+        )
+    }
 }

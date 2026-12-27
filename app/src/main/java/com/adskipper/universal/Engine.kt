@@ -79,6 +79,9 @@ object Engine {
     private var lastAiSig: IntArray? = null
     private var aiNotAdSig: IntArray? = null
     private var lastAiVerdict: com.aiautoclicker.ai.AiAdVerdict? = null
+    private var lastNonVendingAtMs = 0L
+    private var offlineNoCandScans = 0
+    private var offlineTapStuck = false
     private var cache: Cache? = null
     private val history = HashMap<String, TapRec>()
     private var lastBlock: String? = null
@@ -154,6 +157,8 @@ object Engine {
         lastAiSig = null
         aiNotAdSig = null
         lastAiVerdict = null
+        offlineNoCandScans = 0
+        offlineTapStuck = false
         cache = null
         history.clear()
         lastBlock = null
@@ -367,8 +372,19 @@ object Engine {
 
         // ---- Safety: never act on payment / password / protected apps ----
         // Exclude ALL Cliski overlays (toolbar + Ad Monitor + tap markers) from taps!
-        val playOverlay = snap.pkg.contains("vending") &&
-            (snap.pkgs.distinct().size >= 2 || winClass.lowercase().contains("inline"))
+        if (snap.pkg.isNotEmpty() && !snap.pkg.lowercase().contains("vending") &&
+            snap.pkg != "com.cliski" && snap.pkg != "com.aiautoclicker"
+        ) {
+            lastNonVendingAtMs = now
+        }
+        val recentNonVending = session != null || (lastNonVendingAtMs > 0L && now - lastNonVendingAtMs <= 15_000L)
+        val playOverlay = AdContext.isLikelyPlayOverlay(
+            pkg = snap.pkg,
+            texts = snap.texts,
+            distinctPkgsCount = snap.pkgs.distinct().size,
+            windowClass = winClass,
+            recentNonVendingApp = recentNonVending
+        )
         if (snap.pkg.contains("vending")) {
             val m = if (playOverlay) "Play Store window is an overlay on another app (packages: ${snap.pkgs.distinct().joinToString()}, class: $winClass) - scanning it"
                     else "Play Store window is the full Play Store app (packages: ${snap.pkgs.distinct().joinToString()}, class: $winClass) - ignoring it"
@@ -507,21 +523,52 @@ object Engine {
                             )
                             cands = cands + c.ocr.cands + verified + customVisual
 
-                            // ---- Layer 3d: Free Gemini Vision AI Ad Judge + Skip Grounding ----
-                            if (aiReady) {
+                            // ---- Layer 3d: Offline-First check → call Gemini ONLY when uncertain! ----
+                            val localSafeCands = Safety.filter(cands, zones, sw, sh)
+                            val localPreVerdict = Decision.evaluate(
+                                localSafeCands,
+                                adResult.score,
+                                Prefs.threshold,
+                                countdownActive = adResult.countdown
+                            )
+                            val offlineCanSkipCleanly = adResult.score >= 0.65f &&
+                                !adResult.countdown &&
+                                localPreVerdict.chosen != null &&
+                                localPreVerdict.chosen.confidence >= 0.72f &&
+                                !offlineTapStuck
+
+                            if (offlineCanSkipCleanly) {
+                                offlineNoCandScans = 0
+                                aiFallbackLocal = true
+                                if (aiReady) {
+                                    RuntimeState.setAiStatusSummary("Offline skip (0 AI calls)")
+                                }
+                            } else if (aiReady) {
                                 val sameVetoed = aiNotAdSig?.let { sigDiff(s, it) < 6.0f } == true
                                 val sameAsLastAi = lastAiSig?.let { sigDiff(s, it) < 5.0f } == true
                                 val prevWait = lastAiVerdict?.action == "wait"
-                                val shouldQueryAi = when {
-                                    session == null && sameVetoed -> false
-                                    session == null && adResult.score >= 0.40f -> true
-                                    session != null && (!sameAsLastAi || prevWait) -> true
-                                    else -> false
+
+                                if (localPreVerdict.chosen == null && !adResult.countdown && (session != null || adResult.score >= 0.60f || playOverlay)) {
+                                    offlineNoCandScans++
+                                } else {
+                                    offlineNoCandScans = 0
                                 }
+
+                                val aiReason: String? = when {
+                                    session == null && sameVetoed -> null
+                                    sameAsLastAi && !prevWait && !offlineTapStuck -> null
+                                    offlineTapStuck -> "offline tap didn't close ad"
+                                    playOverlay && localPreVerdict.chosen == null -> "Play Store overlay close X"
+                                    session != null && localPreVerdict.chosen == null && !adResult.countdown && offlineNoCandScans >= 2 -> "ad has no offline skip button"
+                                    session == null && adResult.score in 0.35f..0.79f && !adResult.countdown -> "uncertain ad (${"%.2f".format(adResult.score)})"
+                                    session == null && adResult.score >= 0.80f && localPreVerdict.chosen == null && !adResult.countdown && offlineNoCandScans >= 2 -> "no skip button found offline"
+                                    else -> null
+                                }
+
                                 if (sameVetoed && session == null) {
                                     aiVetoed = true
                                     aiFallbackLocal = false
-                                } else if (shouldQueryAi) {
+                                } else if (aiReason != null) {
                                     val wallNow = System.currentTimeMillis()
                                     val gate = aiLimiter.canCall(
                                         wallNow,
@@ -539,7 +586,10 @@ object Engine {
                                         }
                                     } else {
                                         aiFallbackLocal = false
-                                        RuntimeState.setAiStatusSummary("AI checking screen...")
+                                        offlineTapStuck = false
+                                        offlineNoCandScans = 0
+                                        RuntimeState.setAiStatusSummary("AI checking: $aiReason")
+                                        DebugLog.add("Calling Gemini AI ($aiReason)")
                                         val res = com.aiautoclicker.ai.GeminiVisionClient.analyzeAdScreen(
                                             bitmap = cap.bitmap,
                                             apiKey = aiKeyStore.getApiKey(),
@@ -579,10 +629,10 @@ object Engine {
                                                             Source.VISUAL,
                                                             v.label.ifBlank { "AI Skip" },
                                                             rect,
-                                                            v.confidence.coerceAtLeast(0.88f),
+                                                            v.confidence.coerceAtLeast(0.90f),
                                                             note = "gemini ai"
                                                         )
-                                                        RuntimeState.setAiStatusSummary("AI: Ad (${v.adType}) → Tap ${v.label}")
+                                                        RuntimeState.setAiStatusSummary("AI: ${v.adType} → Tap ${v.label}")
                                                         DebugLog.add("AI AD + TAP '${v.label}' @(${pt.first},${pt.second}) conf=${"%.2f".format(v.confidence)} — ${v.reason}")
                                                     } else {
                                                         RuntimeState.setAiStatusSummary(
@@ -632,6 +682,9 @@ object Engine {
 
         // ---- Session state machine ----
         val ad = adResult.score
+        val hasStrongFsSignal = playOverlay || adResult.reasons.any {
+            it.contains("fullscreen") || it.contains("skip/close") || it.contains("countdown") || it.contains("app-install") || it.startsWith("AI:")
+        }
         val existing = session
         val s: Session
         if (existing == null) {
@@ -653,7 +706,7 @@ object Engine {
             }
             val startSession = when {
                 aiConfirmedAd && now >= cooldownUntil -> true
-                (!aiReady || aiFallbackLocal) && ad >= 0.60f && now >= cooldownUntil -> {
+                (!aiReady || aiFallbackLocal) && ad >= 0.60f && hasStrongFsSignal && now >= cooldownUntil -> {
                     adConfirmCount++
                     if (adConfirmCount < 2) {
                         hotUntil = max(hotUntil, now + 2500L)
@@ -677,9 +730,9 @@ object Engine {
                     scope.launch {
                         runCatching { com.aiautoclicker.AiAutoClickerApp.instance.automationEngine.pauseForAd() }
                     }
-                    DebugLog.add("AD CONFIRMED (${if (aiConfirmedAd) "Gemini AI" else "score=${"%.2f".format(ad)}"}) — pausing Auto Clicker")
+                    DebugLog.add("AD CONFIRMED (${if (aiConfirmedAd) "Gemini AI" else "offline=${"%.2f".format(ad)}"}) — pausing Auto Clicker")
                 } else {
-                    DebugLog.add("AD CONFIRMED (${if (aiConfirmedAd) "Gemini AI" else "score=${"%.2f".format(ad)}"})")
+                    DebugLog.add("AD CONFIRMED (${if (aiConfirmedAd) "Gemini AI" else "offline=${"%.2f".format(ad)}"})")
                 }
                 notifyChanged()
             } else {
@@ -688,7 +741,7 @@ object Engine {
                 if (ad >= 0.35f) hotUntil = max(hotUntil, now + 2500L)
                 setStatus(
                     when {
-                        ad >= 0.35f -> "Possible ad - watching"
+                        ad >= 0.35f && hasStrongFsSignal -> "Possible ad - watching"
                         isAutoGuardMode -> "Standby — watching for ads"
                         else -> "Monitoring - no advertisement"
                     }
@@ -814,6 +867,8 @@ object Engine {
             if (screenChanged) {
                 // Multi-skip stage advanced! Allow tapping the next Skip/Close button even in the exact same corner.
                 history.remove(key)
+                offlineTapStuck = false
+                offlineNoCandScans = 0
             } else {
                 if (now - rec.at < 1100L) {
                     setStatus("Waiting for next ad stage", AutoSkipStatus.SCANNING)
@@ -822,6 +877,9 @@ object Engine {
                 if (rec.count >= 2) {
                     val m = "Not tapping '${f.label}' again: already tapped ${rec.count}x and screen unchanged"
                     if (m != lastVerdictLog) { DebugLog.add(m); lastVerdictLog = m }
+                    if (f.parts.none { it.note == "gemini ai" }) {
+                        offlineTapStuck = true
+                    }
                     setStatus("Ad detected - dismiss control not responding", AutoSkipStatus.REJECTED)
                     return Prefs.activeMs
                 }

@@ -33,19 +33,23 @@ object GeminiVisionClient {
         You are an expert Android screen analyst inside an Ad Skipper app.
         Look at this screenshot carefully like a human.
 
-        Decide if this screen is a REAL FULL-SCREEN ADVERTISEMENT (video ad, interstitial ad, playable ad, or full-screen app-install endcard).
+        Decide if this screen is a REAL FULL-SCREEN ADVERTISEMENT (video ad, interstitial ad, playable ad, full-screen app-install endcard, OR a Google Play inline install bottom-sheet overlay popping up over an ad).
         IMPORTANT — these are NOT full-screen ads:
         - Normal apps, games, quiz screens, math/earning apps, "My Offers", "Super Offer", "Reward 11/25"
         - Small top or bottom banner ads embedded inside a normal app screen
+        - The standalone full Google Play Store app (with Games/Apps/Books/Kids tabs)
         - System dialogs, settings, payment/UPI/OTP screens
 
-        If it IS a real full-screen ad:
+        TWO-STAGE PLAY STORE OVERLAY RULE:
+        - If a Google Play inline install sheet/modal is covering an ad (showing "Google Play", app icon, star rating, "Install" button, and an "×" close button on the Google Play header bar), set is_fullscreen_ad=true, ad_type="play_overlay", action="tap", and return the EXACT coordinates of the "×" close button on the Google Play header bar (NEVER tap Install, Search/magnifying-glass, or Play screenshots!).
+
+        Otherwise, if it IS a real full-screen ad:
         - Set countdown_active=true if a timer/countdown is still running and Skip/Close is NOT ready yet (e.g. "Skip in 4s", "Reward in 10s", circular progress timer).
-        - If a REAL Skip, Close, or X dismiss button IS visibly ready right now (NOT a fake X drawn inside an ad creative, NOT Install/Download/Play/Open/Continue-to-Store), set action="tap" and give its EXACT center coordinates on a 0..1000 normalized grid (x=0 left..1000 right, y=0 top..1000 bottom).
+        - If a REAL Skip, Close, or X dismiss button IS visibly ready right now (NOT a fake X drawn inside an ad creative, NOT Install/Download/Play/Open/Search), set action="tap" and give its EXACT center coordinates on a 0..1000 normalized grid (x=0 left..1000 right, y=0 top..1000 bottom).
         - Otherwise set action="wait" (if countdown/video still playing) or "none".
 
         Respond with ONLY compact JSON:
-        {"is_fullscreen_ad":true|false,"confidence":0.0-1.0,"countdown_active":true|false,"ad_type":"video|interstitial|playable|app_install|none","action":"tap|wait|none","x":0-1000|null,"y":0-1000|null,"label":"short label","reason":"short 4-10 word explanation"}
+        {"is_fullscreen_ad":true|false,"confidence":0.0-1.0,"countdown_active":true|false,"ad_type":"video|interstitial|playable|app_install|play_overlay|none","action":"tap|wait|none","x":0-1000|null,"y":0-1000|null,"label":"short label","reason":"short 4-10 word explanation"}
     """.trimIndent()
 
     suspend fun analyzeAdScreen(
@@ -95,6 +99,51 @@ object GeminiVisionClient {
             is AiCallResult.Success -> {
                 val parsed = GeminiResponseParser.parseClickTarget(raw.value)
                     ?: return@withContext AiCallResult.Error("Invalid AI JSON response")
+                AiCallResult.Success(parsed)
+            }
+            is AiCallResult.RateLimited -> raw
+            is AiCallResult.Error -> raw
+        }
+    }
+
+    suspend fun generateMacroFromPrompt(
+        userPrompt: String,
+        screenshot: Bitmap?,
+        apiKey: String,
+        modelId: String
+    ): AiCallResult<AiGeneratedMacro> = withContext(Dispatchers.IO) {
+        val cleaned = userPrompt.trim().take(500)
+        if (cleaned.isEmpty()) {
+            return@withContext AiCallResult.Error("Describe the macro you want to create")
+        }
+        val hasShot = screenshot != null
+        val prompt = """
+            You are an Android automation macro builder inside the Cliski Auto Clicker app.
+            Convert the user's request into a valid ordered macro JSON.
+
+            User request: "$cleaned"
+            ${if (hasShot) "A screenshot of the current screen is attached. Use it to determine exact 0..1000 coordinates (x=0 left..1000 right, y=0 top..1000 bottom) for buttons mentioned by the user." else "No screenshot is attached. Prefer OCR_MATCH with exact button text when the user names a button/label, or use sensible 0..1000 screen coordinates (center=500,500; top-right=900,80; bottom-center=500,850) when the user specifies a location."}
+
+            Allowed action types:
+            - "FIXED_TAP": tap at x,y (0..1000)
+            - "OCR_MATCH": find and tap visible text matching "text"
+            - "DELAY": wait "duration_ms" milliseconds
+            - "REPEAT": repeat "repeat_count" times starting from 0-based "repeat_from_index"
+
+            Rules:
+            - Include realistic delay_before_ms (e.g. 100) and delay_after_ms (e.g. 250-500).
+            - Never create actions targeting payment/UPI/OTP/password/uninstall or Cliski overlays.
+            - Keep the macro concise (1 to 12 actions).
+
+            Respond with ONLY compact JSON:
+            {"name":"Short Name","repeat_mode":"ONCE|COUNT|INFINITE","repeat_count":1,"actions":[{"type":"FIXED_TAP|OCR_MATCH|DELAY|REPEAT","label":"Step name","x":500,"y":500,"text":"","delay_before_ms":100,"delay_after_ms":300,"duration_ms":1000,"repeat_count":2,"repeat_from_index":0}]}
+        """.trimIndent()
+        val jpegB64 = screenshot?.let { encodeScaledJpegBase64(it) }
+        val raw = postGenerateContent(apiKey, modelId, prompt, jpegB64)
+        when (raw) {
+            is AiCallResult.Success -> {
+                val parsed = GeminiResponseParser.parseGeneratedMacro(raw.value)
+                    ?: return@withContext AiCallResult.Error("AI returned an invalid macro format")
                 AiCallResult.Success(parsed)
             }
             is AiCallResult.RateLimited -> raw

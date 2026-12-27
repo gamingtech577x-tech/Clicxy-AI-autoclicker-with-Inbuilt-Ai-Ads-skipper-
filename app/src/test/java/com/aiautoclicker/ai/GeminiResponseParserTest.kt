@@ -78,4 +78,47 @@ class GeminiResponseParserTest {
         assertTrue(rl.canCall(nowMs = 25_000L, minCooldownSec = 4, callsToday = 10, dailyLimit = 250)!!.contains("Rate-limit"))
         assertNull(rl.canCall(nowMs = 81_000L, minCooldownSec = 4, callsToday = 10, dailyLimit = 250))
     }
+
+    @Test
+    fun parsesPromptGeneratedMacroWithMultipleActionTypes() {
+        val raw = """
+            ```json
+            {
+              "name": "Daily Claim",
+              "repeat_mode": "COUNT",
+              "repeat_count": 5,
+              "actions": [
+                {"type": "FIXED_TAP", "label": "Open Chest", "x": 500, "y": 600, "delay_before_ms": 150, "delay_after_ms": 400},
+                {"type": "DELAY", "label": "Wait Reward", "duration_ms": 2000},
+                {"type": "OCR_MATCH", "label": "Tap Claim", "text": "Claim", "delay_before_ms": 100, "delay_after_ms": 300}
+              ]
+            }
+            ```
+        """.trimIndent()
+        val m = GeminiResponseParser.parseGeneratedMacro(raw)
+        assertNotNull(m)
+        assertEquals("Daily Claim", m!!.name)
+        assertEquals("COUNT", m.repeatMode)
+        assertEquals(5, m.repeatCount)
+        assertEquals(3, m.actions.size)
+        assertEquals("FIXED_TAP", m.actions[0].type)
+        assertEquals(0.5f, m.actions[0].normX, 0.001f)
+        assertEquals(0.6f, m.actions[0].normY, 0.001f)
+        assertEquals("DELAY", m.actions[1].type)
+        assertEquals(2000L, m.actions[1].durationMs)
+        assertEquals("OCR_MATCH", m.actions[2].type)
+        assertEquals("Claim", m.actions[2].fixedText)
+    }
+
+    @Test
+    fun parsesPlayOverlayCloseVerdict() {
+        val raw = """
+            {"is_fullscreen_ad":true,"confidence":0.95,"countdown_active":false,"ad_type":"play_overlay","action":"tap","x":920,"y":260,"label":"Close Play","reason":"Play Store sheet X on header bar"}
+        """.trimIndent()
+        val v = GeminiResponseParser.parseAdVerdict(raw)!!
+        assertTrue(v.isFullscreenAd)
+        assertEquals("play_overlay", v.adType)
+        assertEquals("tap", v.action)
+        assertEquals(994 to 624, v.toPixelPoint(1080, 2400))
+    }
 }

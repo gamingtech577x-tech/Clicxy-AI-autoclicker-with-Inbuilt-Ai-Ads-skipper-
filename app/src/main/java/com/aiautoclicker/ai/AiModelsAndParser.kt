@@ -274,4 +274,131 @@ object GeminiResponseParser {
         if (v.isEmpty() || v == "null") return null
         return v.toDoubleOrNull()
     }
+
+    /**
+     * Parses a Gemini-generated macro JSON object into pure-Kotlin [AiGeneratedMacro].
+     * Expected format:
+     * {"name":"...","repeat_mode":"ONCE|COUNT|INFINITE","repeat_count":3,"actions":[
+     *   {"type":"FIXED_TAP|OCR_MATCH|DELAY|REPEAT","label":"...","x":500,"y":700,"text":"...","delay_before_ms":100,"delay_after_ms":250,"duration_ms":1000,"repeat_count":2,"repeat_from_index":0}
+     * ]}
+     */
+    fun parseGeneratedMacro(rawText: String): AiGeneratedMacro? {
+        val json = extractJsonObject(rawText) ?: return null
+        val root = parseFlatJsonMap(json) ?: return null
+        val name = root.str("name").ifBlank { "AI Macro" }.take(40)
+        val repeatMode = when (root.str("repeat_mode").uppercase()) {
+            "COUNT" -> "COUNT"
+            "INFINITE", "FOREVER", "LOOP", "UNTIL_STOPPED" -> "INFINITE"
+            else -> "ONCE"
+        }
+        val repeatCount = (root.double("repeat_count")?.toInt() ?: 1).coerceIn(1, 9999)
+        val actionsRaw = root["actions"] ?: return null
+        val actionObjects = splitJsonObjectArray(actionsRaw)
+        val actions = ArrayList<AiGeneratedAction>()
+        for (objStr in actionObjects) {
+            val m = parseFlatJsonMap(objStr) ?: continue
+            val typeStr = m.str("type").uppercase()
+            val validType = when (typeStr) {
+                "FIXED_TAP", "TAP", "CLICK" -> "FIXED_TAP"
+                "OCR_MATCH", "OCR", "TEXT", "CLICK_TEXT" -> "OCR_MATCH"
+                "DELAY", "WAIT", "SLEEP" -> "DELAY"
+                "REPEAT", "LOOP" -> "REPEAT"
+                else -> continue
+            }
+            val label = m.str("label").ifBlank {
+                when (validType) {
+                    "FIXED_TAP" -> "AI Tap"
+                    "OCR_MATCH" -> "Tap '${m.str("text").take(16)}'"
+                    "DELAY" -> "Wait ${(m.double("duration_ms")?.toLong() ?: 500L)}ms"
+                    else -> "Repeat"
+                }
+            }.take(40)
+            val normX = normalizeCoord(m.double("x")) ?: 0.5f
+            val normY = normalizeCoord(m.double("y")) ?: 0.5f
+            val text = m.str("text").ifBlank { null }?.take(80)
+            val delayBefore = (m.double("delay_before_ms")?.toLong() ?: 100L).coerceIn(0L, 60_000L)
+            val delayAfter = (m.double("delay_after_ms")?.toLong() ?: 250L).coerceIn(0L, 60_000L)
+            val durationMs = (m.double("duration_ms")?.toLong() ?: 1000L).coerceIn(0L, 120_000L)
+            val actRepeatCnt = (m.double("repeat_count")?.toInt() ?: 2).coerceIn(1, 500)
+            val actRepeatFrom = (m.double("repeat_from_index")?.toInt() ?: 0).coerceIn(0, 50)
+            actions.add(
+                AiGeneratedAction(
+                    type = validType,
+                    label = label,
+                    normX = normX,
+                    normY = normY,
+                    fixedText = text,
+                    delayBeforeMs = delayBefore,
+                    delayAfterMs = delayAfter,
+                    durationMs = durationMs,
+                    repeatCount = actRepeatCnt,
+                    repeatFromIndex = actRepeatFrom
+                )
+            )
+        }
+        if (actions.isEmpty()) return null
+        return AiGeneratedMacro(name, repeatMode, repeatCount, actions)
+    }
+
+    private fun splitJsonObjectArray(arrayJson: String): List<String> {
+        val out = ArrayList<String>()
+        val startBracket = arrayJson.indexOf('[')
+        if (startBracket < 0) return out
+        var i = startBracket + 1
+        var inQuotes = false
+        var escaped = false
+        var depth = 0
+        var objStart = -1
+        while (i < arrayJson.length) {
+            val c = arrayJson[i]
+            if (escaped) {
+                escaped = false
+                i++
+                continue
+            }
+            if (c == '\\' && inQuotes) {
+                escaped = true
+                i++
+                continue
+            }
+            if (c == '"') {
+                inQuotes = !inQuotes
+            } else if (!inQuotes) {
+                if (c == '{') {
+                    if (depth == 0) objStart = i
+                    depth++
+                } else if (c == '}') {
+                    depth--
+                    if (depth == 0 && objStart >= 0) {
+                        out.add(arrayJson.substring(objStart, i + 1))
+                        objStart = -1
+                    }
+                } else if (c == ']' && depth == 0) {
+                    break
+                }
+            }
+            i++
+        }
+        return out
+    }
 }
+
+data class AiGeneratedAction(
+    val type: String, // FIXED_TAP | OCR_MATCH | DELAY | REPEAT
+    val label: String,
+    val normX: Float = 0.5f,
+    val normY: Float = 0.5f,
+    val fixedText: String? = null,
+    val delayBeforeMs: Long = 100L,
+    val delayAfterMs: Long = 250L,
+    val durationMs: Long = 1000L,
+    val repeatCount: Int = 2,
+    val repeatFromIndex: Int = 0
+)
+
+data class AiGeneratedMacro(
+    val name: String,
+    val repeatMode: String, // ONCE | COUNT | INFINITE
+    val repeatCount: Int,
+    val actions: List<AiGeneratedAction>
+)
