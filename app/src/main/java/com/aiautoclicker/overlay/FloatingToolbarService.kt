@@ -59,6 +59,20 @@ class FloatingToolbarService : Service() {
     private var hudView: TextView? = null
     private var hudParams: WindowManager.LayoutParams? = null
 
+    private var adMonitorView: View? = null
+    private var adMonitorParams: WindowManager.LayoutParams? = null
+    private var adMonitorDot: TextView? = null
+    private var adMonitorStatus: TextView? = null
+    private var adMonitorStats: TextView? = null
+    private var adMonitorTestBadge: TextView? = null
+    private var adMonitorSkipBtn: TextView? = null
+    private var adMonitorTestBtn: TextView? = null
+    private var adMonitorPauseBtn: TextView? = null
+    private var adMonitorBody: View? = null
+    private var adMonitorToggle: TextView? = null
+
+    private val adEngineListener: () -> Unit = { refreshAdMonitorUi() }
+
     private var playPauseIcon: ImageView? = null
     private var playPauseLabel: TextView? = null
     private var skipIcon: ImageView? = null
@@ -81,6 +95,7 @@ class FloatingToolbarService : Service() {
         toolbarView?.visibility = vis
         collapsedHandleView?.visibility = vis
         highlightView?.visibility = vis
+        adMonitorView?.visibility = if (visible && RuntimeState.settings.value.showAdMonitor) View.VISIBLE else View.INVISIBLE
         hudView?.visibility = if (visible && RuntimeState.settings.value.showFloatingDiagnostics) View.VISIBLE else View.INVISIBLE
         for ((markerView, _) in tapMarkerViews.values) {
             markerView.visibility = vis
@@ -97,6 +112,7 @@ class FloatingToolbarService : Service() {
         tapMarkers = AiAutoClickerApp.instance.repository.loadTapMarkers()
 
         RuntimeState.registerOverlayVisibilityCallback(overlayVisibilityCallback)
+        com.adskipper.universal.Engine.addListener(adEngineListener)
         observeRuntimeState()
     }
 
@@ -146,6 +162,9 @@ class FloatingToolbarService : Service() {
                 } else {
                     showExpandedToolbar(settings.toolbarLayout)
                 }
+                if (settings.showAdMonitor) {
+                    ensureAdMonitorOverlay()
+                }
                 RuntimeState.setOverlayMenuVisible(true)
             }
         }
@@ -156,10 +175,12 @@ class FloatingToolbarService : Service() {
         super.onConfigurationChanged(newConfig)
         clampToolbarInsideScreen()
         clampHandleInsideScreen()
+        clampAdMonitorInsideScreen()
         repositionAllTapMarkers()
     }
 
     override fun onDestroy() {
+        com.adskipper.universal.Engine.removeListener(adEngineListener)
         RuntimeState.unregisterOverlayVisibilityCallback(overlayVisibilityCallback)
         removeAllOverlays()
         serviceScope.cancel()
@@ -179,6 +200,7 @@ class FloatingToolbarService : Service() {
         serviceScope.launch {
             RuntimeState.adDetectedActive.collectLatest { adActive ->
                 updateSkipUi(RuntimeState.settings.value.autoSkipEnabled, adActive)
+                refreshAdMonitorUi()
             }
         }
         serviceScope.launch {
@@ -196,6 +218,12 @@ class FloatingToolbarService : Service() {
                     currentShowLabels = settings.toolbarShowLabels
                     currentToolbarOrder = settings.toolbarOrder
                     showExpandedToolbar(settings.toolbarLayout)
+                }
+                if (settings.showAdMonitor && RuntimeState.overlayMenuVisible.value) {
+                    ensureAdMonitorOverlay()
+                    refreshAdMonitorUi()
+                } else {
+                    removeAdMonitorOverlay()
                 }
                 if (settings.showFloatingDiagnostics && RuntimeState.overlayMenuVisible.value) {
                     ensureHudOverlay()
@@ -259,7 +287,7 @@ class FloatingToolbarService : Service() {
         val metrics = DisplayHelper.getMetrics(this)
         val tv = TextView(this).apply {
             setBackgroundResource(R.drawable.bg_toolbar)
-            setTextColor(Color.parseColor("#E2E8F0"))
+            setTextColor(Color.parseColor("#F8F5EC"))
             textSize = 10.5f
             setPadding(
                 DisplayHelper.dpToPx(context, 10f),
@@ -292,6 +320,304 @@ class FloatingToolbarService : Service() {
         hudView?.let { runCatching { windowManager.removeView(it) } }
         hudView = null
         hudParams = null
+    }
+
+    // ---- Compact draggable, collapsible live Ad Detection Status Monitor ----
+
+    private fun ensureAdMonitorOverlay() {
+        if (adMonitorView != null) return
+        if (!canDrawOverlays()) return
+        val metrics = DisplayHelper.getMetrics(this)
+        val settings = RuntimeState.settings.value
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundResource(R.drawable.bg_toolbar)
+            elevation = DisplayHelper.dpToPx(context, 8f).toFloat()
+            val pH = DisplayHelper.dpToPx(context, 8f)
+            val pV = DisplayHelper.dpToPx(context, 6f)
+            setPadding(pH, pV, pH, pV)
+        }
+
+        // Header strip: status dot + title + TEST badge + minimize chevron
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        val dot = TextView(this).apply {
+            text = "●"
+            textSize = 11f
+            setTextColor(Color.parseColor("#6F6A60"))
+        }
+        adMonitorDot = dot
+        header.addView(dot)
+
+        val title = TextView(this).apply {
+            text = "AD MONITOR"
+            setTextColor(Color.parseColor("#F3CE6B"))
+            textSize = 10f
+            typeface = Typeface.DEFAULT_BOLD
+            letterSpacing = 0.08f
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = DisplayHelper.dpToPx(context, 5f)
+                marginEnd = DisplayHelper.dpToPx(context, 6f)
+            }
+        }
+        header.addView(title)
+
+        val testBadge = TextView(this).apply {
+            text = "TEST"
+            setTextColor(Color.parseColor("#0A0802"))
+            textSize = 8.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setBackgroundResource(R.drawable.bg_collapsed_handle)
+            val bpH = DisplayHelper.dpToPx(context, 5f)
+            val bpV = DisplayHelper.dpToPx(context, 1f)
+            setPadding(bpH, bpV, bpH, bpV)
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = DisplayHelper.dpToPx(context, 4f) }
+        }
+        adMonitorTestBadge = testBadge
+        header.addView(testBadge)
+
+        val toggle = TextView(this).apply {
+            text = if (settings.adMonitorExpanded) "▾" else "▴"
+            setTextColor(Color.parseColor("#F8F5EC"))
+            textSize = 13f
+            setPadding(
+                DisplayHelper.dpToPx(context, 6f),
+                0,
+                DisplayHelper.dpToPx(context, 2f),
+                0
+            )
+            contentDescription = "Minimize or expand Ad Monitor"
+            setOnClickListener {
+                val repo = AiAutoClickerApp.instance.repository
+                val expand = adMonitorBody?.visibility != View.VISIBLE
+                adMonitorBody?.visibility = if (expand) View.VISIBLE else View.GONE
+                text = if (expand) "▾" else "▴"
+                val updated = repo.updateSettings { it.copy(adMonitorExpanded = expand) }
+                RuntimeState.setSettings(updated)
+                root.post {
+                    clampAdMonitorInsideScreen()
+                    updateAdMonitorExclusionRect()
+                }
+            }
+        }
+        adMonitorToggle = toggle
+        header.addView(toggle)
+        root.addView(header)
+
+        // Collapsible body: live status + stats + quick micro-controls
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            minimumWidth = DisplayHelper.dpToPx(context, 186f)
+            visibility = if (settings.adMonitorExpanded) View.VISIBLE else View.GONE
+            setPadding(0, DisplayHelper.dpToPx(context, 3f), 0, 0)
+        }
+        adMonitorBody = body
+
+        val statusTv = TextView(this).apply {
+            text = "Stopped"
+            setTextColor(Color.parseColor("#F8F5EC"))
+            textSize = 10.5f
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        adMonitorStatus = statusTv
+        body.addView(statusTv)
+
+        val statsTv = TextView(this).apply {
+            text = "Ads 0 • Taps 0 • Closed 0 • Scans 0"
+            setTextColor(Color.parseColor("#B0A899"))
+            textSize = 9.5f
+            setPadding(0, DisplayHelper.dpToPx(context, 2f), 0, DisplayHelper.dpToPx(context, 4f))
+        }
+        adMonitorStats = statsTv
+        body.addView(statsTv)
+
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        val skipBtn = makeMonitorBtn("SKIP", "#F3CE6B") { handleQuickToggleAutoSkip() }
+        val testBtn = makeMonitorBtn("TEST", "#B0A899") {
+            val next = !com.adskipper.universal.Prefs.testMode
+            com.adskipper.universal.Prefs.testMode = next
+            val repo = AiAutoClickerApp.instance.repository
+            RuntimeState.setSettings(repo.updateSettings { it.copy(autoSkipTestMode = next) })
+            refreshAdMonitorUi()
+            Toast.makeText(this, if (next) "Ad Skipper Test Mode ON" else "Ad Skipper Live Mode ON", Toast.LENGTH_SHORT).show()
+        }
+        val pauseBtn = makeMonitorBtn("PAUSE", "#F8F5EC") {
+            val eng = com.adskipper.universal.Engine
+            when (eng.state) {
+                com.adskipper.universal.EngineState.RUNNING -> eng.pause()
+                com.adskipper.universal.EngineState.PAUSED -> eng.resume()
+                com.adskipper.universal.EngineState.STOPPED -> handleQuickToggleAutoSkip()
+            }
+            refreshAdMonitorUi()
+        }
+        val logBtn = makeMonitorBtn("LOG", "#D4AF37") {
+            openActivityFromOverlay(AutoSkipActivity::class.java)
+        }
+        adMonitorSkipBtn = skipBtn
+        adMonitorTestBtn = testBtn
+        adMonitorPauseBtn = pauseBtn
+        btnRow.addView(skipBtn)
+        btnRow.addView(testBtn)
+        btnRow.addView(pauseBtn)
+        btnRow.addView(logBtn)
+        body.addView(btnRow)
+        root.addView(body)
+
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            overlayWindowType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = settings.adMonitorX.takeIf { it >= 0 }
+                ?: (metrics.usableBounds.left + DisplayHelper.dpToPx(this@FloatingToolbarService, 68f))
+            y = settings.adMonitorY.takeIf { it >= 0 }
+                ?: (metrics.usableBounds.top + DisplayHelper.dpToPx(this@FloatingToolbarService, 12f))
+        }
+
+        var downRawX = 0f
+        var downRawY = 0f
+        var startX = 0
+        var startY = 0
+        var moved = false
+        header.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downRawX = event.rawX
+                    downRawY = event.rawY
+                    startX = lp.x
+                    startY = lp.y
+                    moved = false
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val m = DisplayHelper.getMetrics(this)
+                    lp.x = (startX + (event.rawX - downRawX).roundToInt()).coerceIn(
+                        m.usableBounds.left,
+                        (m.usableBounds.right - root.width).coerceAtLeast(m.usableBounds.left)
+                    )
+                    lp.y = (startY + (event.rawY - downRawY).roundToInt()).coerceIn(
+                        m.usableBounds.top,
+                        (m.usableBounds.bottom - root.height).coerceAtLeast(m.usableBounds.top)
+                    )
+                    moved = true
+                    runCatching { windowManager.updateViewLayout(root, lp) }
+                    updateAdMonitorExclusionRect()
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (moved) {
+                        val repo = AiAutoClickerApp.instance.repository
+                        val updated = repo.updateSettings { it.copy(adMonitorX = lp.x, adMonitorY = lp.y) }
+                        RuntimeState.setSettings(updated)
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+
+        runCatching {
+            windowManager.addView(root, lp)
+            adMonitorView = root
+            adMonitorParams = lp
+            root.post {
+                clampAdMonitorInsideScreen()
+                updateAdMonitorExclusionRect()
+            }
+            refreshAdMonitorUi()
+        }
+    }
+
+    private fun makeMonitorBtn(text: String, textColorHex: String, onClick: () -> Unit): TextView {
+        return TextView(this).apply {
+            this.text = text
+            setTextColor(Color.parseColor(textColorHex))
+            textSize = 8.5f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setBackgroundResource(R.drawable.bg_monitor_btn)
+            val pH = DisplayHelper.dpToPx(context, 4f)
+            val pV = DisplayHelper.dpToPx(context, 4f)
+            setPadding(pH, pV, pH, pV)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                setMargins(2, 0, 2, 0)
+            }
+            isClickable = true
+            setOnClickListener { onClick() }
+        }
+    }
+
+    private fun refreshAdMonitorUi() {
+        val eng = com.adskipper.universal.Engine
+        val st = eng.state
+        val adActive = RuntimeState.adDetectedActive.value
+        val testOn = com.adskipper.universal.Prefs.testMode
+
+        val dotColor = when {
+            st == com.adskipper.universal.EngineState.RUNNING && adActive -> "#F3CE6B" // Gold: active ad
+            st == com.adskipper.universal.EngineState.RUNNING -> "#22C55E"             // Emerald: monitoring
+            st == com.adskipper.universal.EngineState.PAUSED -> "#F5B041"              // Amber: paused
+            else -> "#6F6A60"                                                          // Muted: stopped
+        }
+        adMonitorDot?.setTextColor(Color.parseColor(dotColor))
+        adMonitorTestBadge?.visibility = if (testOn) View.VISIBLE else View.GONE
+        adMonitorStatus?.text = eng.status
+        adMonitorStats?.text = "Ads ${eng.adsDetected} • Taps ${eng.taps} • Closed ${eng.dismissed} • Scans ${eng.scans}"
+
+        val isRunning = st != com.adskipper.universal.EngineState.STOPPED
+        adMonitorSkipBtn?.text = if (isRunning) "OFF" else "SKIP"
+        adMonitorSkipBtn?.setTextColor(Color.parseColor(if (isRunning) "#EF4444" else "#F3CE6B"))
+        adMonitorTestBtn?.setTextColor(Color.parseColor(if (testOn) "#F3CE6B" else "#6F6A60"))
+        adMonitorPauseBtn?.text = if (st == com.adskipper.universal.EngineState.PAUSED) "RES" else "PAUSE"
+    }
+
+    private fun updateAdMonitorExclusionRect() {
+        val v = adMonitorView ?: return
+        val p = adMonitorParams ?: return
+        if (v.width > 0 && v.height > 0) {
+            RuntimeState.setExclusionRect("ad_monitor", PixelRect(p.x, p.y, p.x + v.width, p.y + v.height))
+        }
+    }
+
+    private fun clampAdMonitorInsideScreen() {
+        val v = adMonitorView ?: return
+        val p = adMonitorParams ?: return
+        val m = DisplayHelper.getMetrics(this)
+        p.x = p.x.coerceIn(m.usableBounds.left, (m.usableBounds.right - v.width).coerceAtLeast(m.usableBounds.left))
+        p.y = p.y.coerceIn(m.usableBounds.top, (m.usableBounds.bottom - v.height).coerceAtLeast(m.usableBounds.top))
+        runCatching { windowManager.updateViewLayout(v, p) }
+        updateAdMonitorExclusionRect()
+    }
+
+    private fun removeAdMonitorOverlay() {
+        adMonitorView?.let { runCatching { windowManager.removeView(it) } }
+        adMonitorView = null
+        adMonitorParams = null
+        adMonitorDot = null
+        adMonitorStatus = null
+        adMonitorStats = null
+        adMonitorTestBadge = null
+        adMonitorSkipBtn = null
+        adMonitorTestBtn = null
+        adMonitorPauseBtn = null
+        adMonitorBody = null
+        adMonitorToggle = null
+        RuntimeState.removeExclusionRect("ad_monitor")
     }
 
     private fun showExpandedToolbar(layoutMode: ToolbarLayout) {
@@ -333,7 +659,7 @@ class FloatingToolbarService : Service() {
         }
         val dragIcon = ImageView(this).apply {
             setImageResource(R.drawable.ic_drag)
-            imageTintList = ColorStateList.valueOf(Color.parseColor("#64748B"))
+            imageTintList = ColorStateList.valueOf(Color.parseColor("#6F6A60"))
             val s = DisplayHelper.dpToPx(context, (15f * scale).coerceIn(11f, 20f))
             layoutParams = LinearLayout.LayoutParams(s, s)
         }
@@ -347,7 +673,7 @@ class FloatingToolbarService : Service() {
                 ToolbarLayout.THREE_COLUMN -> "3C"
                 ToolbarLayout.HORIZONTAL -> "RW"
             }
-            setTextColor(Color.parseColor("#2DD4BF"))
+            setTextColor(Color.parseColor("#F3CE6B"))
             textSize = (8.5f * scale).coerceIn(7f, 11f)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
@@ -395,7 +721,7 @@ class FloatingToolbarService : Service() {
         }
         val resizeHandle = TextView(this).apply {
             text = "◢"
-            setTextColor(Color.parseColor("#64748B"))
+            setTextColor(Color.parseColor("#6F6A60"))
             textSize = (11f * scale).coerceIn(9f, 14f)
             setPadding(
                 DisplayHelper.dpToPx(context, 6f),
@@ -509,7 +835,7 @@ class FloatingToolbarService : Service() {
 
     private fun buildToolbarButton(key: String, scale: Float, showLabels: Boolean): View? {
         return when (key) {
-            "play" -> createToolbarItem(key, R.drawable.ic_play, getString(R.string.tb_play), "#14B8A6", scale, showLabels) {
+            "play" -> createToolbarItem(key, R.drawable.ic_play, getString(R.string.tb_play), "#D4AF37", scale, showLabels) {
                 handlePlayPauseClicked()
             }.also {
                 playPauseIcon = it.findViewWithTag("icon")
@@ -519,25 +845,25 @@ class FloatingToolbarService : Service() {
                 AiAutoClickerApp.instance.automationEngine.stop(releaseCapture = true)
                 Toast.makeText(this, "Automation stopped", Toast.LENGTH_SHORT).show()
             }
-            "area" -> createToolbarItem(key, R.drawable.ic_area, getString(R.string.tb_area), "#2DD4BF", scale, showLabels) {
+            "area" -> createToolbarItem(key, R.drawable.ic_area, getString(R.string.tb_area), "#F3CE6B", scale, showLabels) {
                 SelectionOverlayService.startNewArea(this)
             }
-            "point" -> createToolbarItem(key, R.drawable.ic_point, getString(R.string.tb_point), "#38BDF8", scale, showLabels) {
+            "point" -> createToolbarItem(key, R.drawable.ic_point, getString(R.string.tb_point), "#E5C158", scale, showLabels) {
                 addTapMarkerOnScreen()
             }
-            "macro" -> createToolbarItem(key, R.drawable.ic_macro, getString(R.string.tb_macro), "#A78BFA", scale, showLabels) {
+            "macro" -> createToolbarItem(key, R.drawable.ic_macro, getString(R.string.tb_macro), "#C9A227", scale, showLabels) {
                 openActivityFromOverlay(MacroEditorActivity::class.java)
             }
-            "skip" -> createToolbarItem(key, R.drawable.ic_skip, getString(R.string.tb_skip), "#94A3B8", scale, showLabels) {
+            "skip" -> createToolbarItem(key, R.drawable.ic_skip, getString(R.string.tb_skip), "#B0A899", scale, showLabels) {
                 handleQuickToggleAutoSkip()
             }.also {
                 skipIcon = it.findViewWithTag("icon")
                 skipLabel = it.findViewWithTag("label")
             }
-            "settings" -> createToolbarItem(key, R.drawable.ic_settings, getString(R.string.tb_settings), "#94A3B8", scale, showLabels) {
+            "settings" -> createToolbarItem(key, R.drawable.ic_settings, getString(R.string.tb_settings), "#B0A899", scale, showLabels) {
                 openActivityFromOverlay(SettingsActivity::class.java)
             }
-            "hide" -> createToolbarItem(key, R.drawable.ic_hide, getString(R.string.tb_hide), "#94A3B8", scale, showLabels) {
+            "hide" -> createToolbarItem(key, R.drawable.ic_hide, getString(R.string.tb_hide), "#B0A899", scale, showLabels) {
                 collapseToHandle()
             }
             "exit" -> createToolbarItem(key, R.drawable.ic_exit, getString(R.string.tb_exit), "#EF4444", scale, showLabels) {
@@ -590,7 +916,7 @@ class FloatingToolbarService : Service() {
         val label = TextView(this).apply {
             tag = "label"
             text = labelText
-            setTextColor(Color.parseColor("#CBD5E1"))
+            setTextColor(Color.parseColor("#F8F5EC"))
             textSize = (8.8f * scale).coerceIn(7f, 11.5f)
             maxLines = 1
             gravity = Gravity.CENTER
@@ -797,7 +1123,7 @@ class FloatingToolbarService : Service() {
         val metrics = DisplayHelper.getMetrics(this)
         val handle = ImageView(this).apply {
             setImageResource(R.drawable.ic_play)
-            imageTintList = ColorStateList.valueOf(Color.parseColor("#0B1416"))
+            imageTintList = ColorStateList.valueOf(Color.parseColor("#0A0802"))
             setBackgroundResource(R.drawable.bg_collapsed_handle)
             setPadding(
                 DisplayHelper.dpToPx(context, 10f),
@@ -941,7 +1267,7 @@ class FloatingToolbarService : Service() {
             label.text = getString(R.string.tb_pause)
         } else {
             icon.setImageResource(R.drawable.ic_play)
-            icon.imageTintList = ColorStateList.valueOf(Color.parseColor("#14B8A6"))
+            icon.imageTintList = ColorStateList.valueOf(Color.parseColor("#D4AF37"))
             label.text = getString(R.string.tb_play)
         }
     }
@@ -951,11 +1277,11 @@ class FloatingToolbarService : Service() {
         val label = skipLabel ?: return
         val color = when {
             enabled && adActive -> "#F59E0B"
-            enabled -> "#10B981"
-            else -> "#94A3B8"
+            enabled -> "#22C55E"
+            else -> "#B0A899"
         }
         icon.imageTintList = ColorStateList.valueOf(Color.parseColor(color))
-        label.setTextColor(Color.parseColor(if (enabled) color else "#CBD5E1"))
+        label.setTextColor(Color.parseColor(if (enabled) color else "#F8F5EC"))
     }
 
     private fun updateToolbarExclusionRect() {
@@ -1182,6 +1508,7 @@ class FloatingToolbarService : Service() {
         removeAllTapMarkerViews()
         removeToolbarView()
         removeCollapsedHandle()
+        removeAdMonitorOverlay()
         removeHudOverlay()
         highlightView?.let { runCatching { windowManager.removeView(it) } }
         highlightView = null

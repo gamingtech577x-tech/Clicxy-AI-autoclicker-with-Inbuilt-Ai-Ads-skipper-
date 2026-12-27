@@ -352,7 +352,8 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:gravity="center_vertical"
-                    android:orientation="horizontal">
+                    android:orientation="horizontal"
+                    android:layout_marginBottom="4dp">
                     <TextView
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
@@ -362,6 +363,24 @@
                         android:textSize="12.5sp" />
                     <com.google.android.material.materialswitch.MaterialSwitch
                         android:id="@+id/swSkipTestMode"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="Show floating Ad Monitor status panel"
+                        android:textColor="@color/text_primary"
+                        android:textSize="12.5sp" />
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/swShowAdMonitor"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content" />
                 </LinearLayout>

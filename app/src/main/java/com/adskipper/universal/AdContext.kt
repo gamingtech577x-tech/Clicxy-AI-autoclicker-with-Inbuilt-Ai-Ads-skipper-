@@ -15,7 +15,8 @@ object AdContext {
     )
     private val blockedPackages = listOf(
         "vending", "paisa", "phonepe", "paytm", "bank", "wallet", "settings",
-        "packageinstaller", "permissioncontroller", "systemui", "com.adskipper.universal"
+        "packageinstaller", "permissioncontroller", "systemui",
+        "com.adskipper.universal", "com.cliski", "com.aiautoclicker"
     )
     private val blockedText = Regex(
         "\\b(card number|cvv|cvc|upi pin|enter pin|otp|payment method|pay now|place order|confirm payment|complete purchase|billing|password)\\b"

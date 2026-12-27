@@ -277,6 +277,7 @@ object Engine {
         val winClass = if (AdAccessibilityService.lastPkg == snap.pkg) AdAccessibilityService.lastClass else ""
 
         // ---- Safety: never act on payment / password / protected apps ----
+        // Exclude ALL Cliski overlays (toolbar + Ad Monitor + tap markers) from taps!
         val playOverlay = snap.pkg.contains("vending") &&
             (snap.pkgs.distinct().size >= 2 || winClass.lowercase().contains("inline"))
         if (snap.pkg.contains("vending")) {
@@ -300,6 +301,9 @@ object Engine {
         var sig: IntArray? = null
         var scannedHeavy = false
         val zones = ArrayList<Rect>(snap.forbidden)
+        for (ov in RuntimeState.overlayExclusionRects.value) {
+            zones.add(Rect(ov.left - 8, ov.top - 8, ov.right + 8, ov.bottom + 8))
+        }
 
         val needHeavy = (settings.autoSkipUseOcr || settings.autoSkipUseTemplateMatching) &&
             (session != null || accAd.score >= 0.2f || now < hotUntil || now - lastHeavyAt >= Prefs.idleMs)
@@ -340,7 +344,7 @@ object Engine {
                                 return Prefs.activeMs
                             }
                             scannedHeavy = true
-                            val isFresh = cap.frameSequence != lastFrameSeq || cache == null
+                            val isFresh = cap.frameSequence != lastFrameSeq || cache == null || (session != null && (session?.taps ?: 0) > 0 && lastTapSig == null)
                             lastFrameSeq = cap.frameSequence
                             val old = cache
                             val c: Cache = if (!isFresh && old != null) {
@@ -389,13 +393,21 @@ object Engine {
                                 if (ln.words.isEmpty()) textRects.add(ln.rect)
                                 else for (w in ln.words) if (w.text.trim().length >= 2) textRects.add(w.rect)
                             }
-                            val builtInVisual = c.visual.filter { it.note != "custom template" }
+                            // Route ALL visual candidates (including legacy IconDetector shapes!) through DismissVerifier
+                            val builtInVisual = c.visual.filter { it.note != "custom template" } + c.icons
                             val customVisual = c.visual.filter { it.note == "custom template" }
                             val verified = DismissVerifier.verify(
-                                builtInVisual, isFresh, adResult.score, app, zones, textRects, sw, sh
+                                builtInVisual,
+                                isFresh,
+                                adResult.score,
+                                app,
+                                zones,
+                                textRects,
+                                sw,
+                                sh,
+                                countdownActive = adResult.countdown
                             )
-                            val oldIcons = c.icons.filter { ic -> verified.none { v -> Rect.intersects(v.rect, ic.rect) } }
-                            cands = cands + c.ocr.cands + oldIcons + verified + customVisual
+                            cands = cands + c.ocr.cands + verified + customVisual
                             logOcr(c)
                         }
                     } finally {
@@ -425,7 +437,7 @@ object Engine {
                 s = Session(now)
                 session = s
                 adsDetected++
-                hotUntil = now + 4000L
+                hotUntil = now + 4500L
                 RuntimeState.setAdDetectedActive(true)
                 DebugLog.add("AD DETECTED score=${"%.2f".format(ad)} (${adResult.reasons.joinToString()})")
                 notifyChanged()
@@ -439,8 +451,9 @@ object Engine {
             s = existing
             RuntimeState.setAdDetectedActive(true)
             if (scannedHeavy) {
-                if (ad < 0.2f && !adResult.countdown) s.lowScans++ else s.lowScans = 0
-                if (s.lowScans >= 3) {
+                if (ad < 0.2f && !adResult.countdown && !sticky(now)) s.lowScans++ else s.lowScans = 0
+                // Wait 5 consecutive non-ad scans so multi-step ads (Ad 1 -> Ad 2 -> X) never exit early!
+                if (s.lowScans >= 5) {
                     finishSession(s)
                     return 1000L
                 }
@@ -456,7 +469,7 @@ object Engine {
         }
 
         // ---- Layer 4: decide ----
-        val verdict = Decision.evaluate(cands, ad, Prefs.threshold)
+        val verdict = Decision.evaluate(cands, ad, Prefs.threshold, countdownActive = adResult.countdown)
         logVerdict(verdict, ad)
         val chosen = verdict.chosen
         if (chosen == null) {
@@ -540,17 +553,22 @@ object Engine {
         val key = "${f.tapX / 48}_${f.tapY / 48}_${Labels.normalize(f.label).take(10)}"
         val rec = history[key]
         if (rec != null) {
-            if (now - rec.at < 2500L) {
-                setStatus("Waiting for the screen to react", AutoSkipStatus.SCANNING)
-                return Prefs.activeMs
-            }
             val recSig = rec.sig
-            val unchanged = sig != null && recSig != null && sigDiff(sig, recSig) < 4f
-            if (rec.count >= 3 || (rec.count >= 2 && unchanged)) {
-                val m = "Not tapping '${f.label}' again: already tapped ${rec.count}x and nothing changed"
-                if (m != lastVerdictLog) { DebugLog.add(m); lastVerdictLog = m }
-                setStatus("Ad detected - dismiss control not responding", AutoSkipStatus.REJECTED)
-                return Prefs.activeMs
+            val screenChanged = sig != null && recSig != null && sigDiff(sig, recSig) >= 4.0f
+            if (screenChanged) {
+                // Multi-skip stage advanced! Allow tapping the next Skip/Close button even in the exact same corner.
+                history.remove(key)
+            } else {
+                if (now - rec.at < 1100L) {
+                    setStatus("Waiting for next ad stage", AutoSkipStatus.SCANNING)
+                    return Prefs.activeMs
+                }
+                if (rec.count >= 2) {
+                    val m = "Not tapping '${f.label}' again: already tapped ${rec.count}x and screen unchanged"
+                    if (m != lastVerdictLog) { DebugLog.add(m); lastVerdictLog = m }
+                    setStatus("Ad detected - dismiss control not responding", AutoSkipStatus.REJECTED)
+                    return Prefs.activeMs
+                }
             }
         }
 
@@ -580,21 +598,24 @@ object Engine {
 
         val ok = svc.tap(f.tapX, f.tapY)
         val t = SystemClock.elapsedRealtime()
-        history[key] = TapRec((rec?.count ?: 0) + 1, t, sig)
+        history[key] = TapRec((history[key]?.count ?: 0) + 1, t, sig)
         if (ok) {
             taps++
             s.taps++
             lastTapAt = t
             lastTapSig = sig
-            hotUntil = t + 4000L
-            DebugLog.add("TAP #$taps '${f.label}' at $where conf=$conf [$why]")
-            setStatus("Tapped '${f.label}' - re-scanning", AutoSkipStatus.TAPPED, f.confidence, pxRect, why)
+            hotUntil = t + 5000L
+            // Always force fresh OCR & visual detection after a tap so multi-skip stages are caught immediately!
+            cache = null
+            DismissVerifier.reset()
+            DebugLog.add("TAP #$taps '${f.label}' at $where conf=$conf [$why] (stage ${s.taps})")
+            setStatus("Tapped '${f.label}' (stage ${s.taps}) - checking next", AutoSkipStatus.TAPPED, f.confidence, pxRect, why)
             notifyChanged()
         } else {
             DebugLog.add("TAP FAILED at $where (gesture cancelled or not accepted)")
             setStatus("Tap failed", AutoSkipStatus.ERROR)
         }
-        return 600L
+        return 650L
     }
 
     private fun finishSession(s: Session) {

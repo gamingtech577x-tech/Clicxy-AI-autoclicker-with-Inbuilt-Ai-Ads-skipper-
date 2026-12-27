@@ -1,21 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.AIAutoClicker" parent="Theme.Material3.Dark.NoActionBar">
-        <item name="colorPrimary">@color/teal_primary</item>
+        <item name="colorPrimary">@color/gold_primary</item>
         <item name="colorOnPrimary">@color/text_on_teal</item>
-        <item name="colorPrimaryContainer">@color/teal_dark</item>
+        <item name="colorPrimaryContainer">@color/gold_deep</item>
         <item name="colorOnPrimaryContainer">@color/text_primary</item>
-        <item name="colorSecondary">@color/teal_bright</item>
+        <item name="colorSecondary">@color/gold_bright</item>
         <item name="colorOnSecondary">@color/text_on_teal</item>
+        <item name="colorSecondaryContainer">#262010</item>
+        <item name="colorOnSecondaryContainer">@color/gold_bright</item>
         <item name="android:colorBackground">@color/bg_charcoal</item>
         <item name="colorSurface">@color/bg_surface</item>
         <item name="colorSurfaceVariant">@color/bg_surface_elevated</item>
         <item name="colorOnSurface">@color/text_primary</item>
         <item name="colorOnSurfaceVariant">@color/text_secondary</item>
         <item name="colorOutline">@color/border_subtle</item>
+        <item name="colorControlActivated">@color/gold_primary</item>
         <item name="android:statusBarColor">@color/bg_charcoal</item>
         <item name="android:navigationBarColor">@color/bg_charcoal</item>
         <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
     </style>
 
     <style name="Theme.AIAutoClicker.Translucent" parent="Theme.Material3.Dark.NoActionBar">

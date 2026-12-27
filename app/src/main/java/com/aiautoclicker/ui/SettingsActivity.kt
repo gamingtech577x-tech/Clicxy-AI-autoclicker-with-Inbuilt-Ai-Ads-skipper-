@@ -185,7 +185,7 @@ class SettingsActivity : AppCompatActivity() {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setBackgroundColor(Color.parseColor("#22272F"))
+                setBackgroundColor(Color.parseColor("#141418"))
                 setPadding(
                     DisplayHelper.dpToPx(context, 10f),
                     DisplayHelper.dpToPx(context, 4f),
@@ -200,7 +200,7 @@ class SettingsActivity : AppCompatActivity() {
 
             val tv = TextView(this).apply {
                 text = "${idx + 1}.  ${labels[key] ?: key}"
-                setTextColor(Color.parseColor("#F1F5F9"))
+                setTextColor(Color.parseColor("#F8F5EC"))
                 textSize = 12f
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             }
@@ -208,7 +208,7 @@ class SettingsActivity : AppCompatActivity() {
 
             val btnUp = ImageButton(this).apply {
                 setImageResource(R.drawable.ic_arrow_up)
-                setColorFilter(if (idx > 0) Color.parseColor("#2DD4BF") else Color.parseColor("#475569"))
+                setColorFilter(if (idx > 0) Color.parseColor("#F3CE6B") else Color.parseColor("#4A463E"))
                 background = null
                 isEnabled = idx > 0
                 val s = DisplayHelper.dpToPx(context, 30f)
@@ -228,7 +228,7 @@ class SettingsActivity : AppCompatActivity() {
 
             val btnDown = ImageButton(this).apply {
                 setImageResource(R.drawable.ic_arrow_down)
-                setColorFilter(if (idx < order.lastIndex) Color.parseColor("#2DD4BF") else Color.parseColor("#475569"))
+                setColorFilter(if (idx < order.lastIndex) Color.parseColor("#F3CE6B") else Color.parseColor("#4A463E"))
                 background = null
                 isEnabled = idx < order.lastIndex
                 val s = DisplayHelper.dpToPx(context, 30f)

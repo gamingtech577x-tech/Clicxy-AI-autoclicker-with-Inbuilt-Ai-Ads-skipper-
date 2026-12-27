@@ -267,7 +267,7 @@ class MainActivity : AppCompatActivity() {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setBackgroundColor(Color.parseColor("#22272F"))
+                setBackgroundColor(Color.parseColor("#141418"))
                 setPadding(
                     DisplayHelper.dpToPx(context, 10f),
                     DisplayHelper.dpToPx(context, 6f),
@@ -300,14 +300,14 @@ class MainActivity : AppCompatActivity() {
             }
             val title = TextView(this).apply {
                 text = area.name
-                setTextColor(Color.parseColor("#F1F5F9"))
+                setTextColor(Color.parseColor("#F8F5EC"))
                 textSize = 13f
             }
             val w = (area.rect.width() * metrics.width).toInt()
             val h = (area.rect.height() * metrics.height).toInt()
             val sub = TextView(this).apply {
                 text = "${w}×${h}px  (${(area.rect.left * 100).toInt()}%, ${(area.rect.top * 100).toInt()}%)"
-                setTextColor(Color.parseColor("#94A3B8"))
+                setTextColor(Color.parseColor("#B0A899"))
                 textSize = 10.5f
             }
             infoCol.addView(title)
@@ -316,7 +316,7 @@ class MainActivity : AppCompatActivity() {
 
             val btnEdit = ImageButton(this).apply {
                 setImageResource(R.drawable.ic_edit)
-                setColorFilter(Color.parseColor("#2DD4BF"))
+                setColorFilter(Color.parseColor("#F3CE6B"))
                 background = null
                 val s = DisplayHelper.dpToPx(context, 34f)
                 layoutParams = LinearLayout.LayoutParams(s, s)

@@ -30,11 +30,11 @@ class HighlightOverlayView(context: Context) : View(context) {
 
     private val labelBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = Color.argb(220, 18, 20, 23)
+        color = Color.argb(235, 8, 8, 10)
     }
 
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE
+        color = Color.parseColor("#F8F5EC")
         textSize = 11.5f * density
         isFakeBoldText = true
     }
@@ -53,10 +53,10 @@ class HighlightOverlayView(context: Context) : View(context) {
         super.onDraw(canvas)
         for (box in boxes) {
             val baseColor = when {
-                box.isAmbiguous -> Color.rgb(245, 158, 11) // Amber
-                box.isAutoSkip -> Color.rgb(56, 189, 248)  // Sky blue
-                box.isTestMode -> Color.rgb(45, 212, 191)  // Bright teal
-                else -> Color.rgb(16, 185, 129)            // Emerald
+                box.isAmbiguous -> Color.rgb(245, 176, 65) // Warm amber
+                box.isAutoSkip -> Color.rgb(212, 175, 55)  // Metallic gold
+                box.isTestMode -> Color.rgb(243, 206, 107) // Champagne gold
+                else -> Color.rgb(34, 197, 94)             // Emerald
             }
             strokePaint.color = baseColor
             strokePaint.pathEffect = if (box.isTestMode) dashEffect else null

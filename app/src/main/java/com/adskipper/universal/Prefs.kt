@@ -9,7 +9,7 @@ object Prefs {
     }
 
     var threshold: Int
-        get() = sp.getInt("threshold", 55)
+        get() = sp.getInt("threshold", 65)
         set(v) { sp.edit().putInt("threshold", v).apply() }
 
     var timeoutSec: Int

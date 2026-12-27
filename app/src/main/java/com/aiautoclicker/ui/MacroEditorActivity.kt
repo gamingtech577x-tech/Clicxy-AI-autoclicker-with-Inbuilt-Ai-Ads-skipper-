@@ -94,7 +94,7 @@ class MacroEditorActivity : AppCompatActivity() {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setBackgroundColor(Color.parseColor(if (isSelected) "#1A3839" else "#22272F"))
+                setBackgroundColor(Color.parseColor(if (isSelected) "#262010" else "#141418"))
                 setPadding(
                     DisplayHelper.dpToPx(context, 10f),
                     DisplayHelper.dpToPx(context, 8f),
@@ -115,7 +115,7 @@ class MacroEditorActivity : AppCompatActivity() {
 
             val tv = TextView(this).apply {
                 text = macro.name + if (isSelected) "  (Active)" else ""
-                setTextColor(Color.parseColor(if (isSelected) "#2DD4BF" else "#F1F5F9"))
+                setTextColor(Color.parseColor(if (isSelected) "#F3CE6B" else "#F8F5EC"))
                 textSize = 13f
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             }
@@ -158,7 +158,7 @@ class MacroEditorActivity : AppCompatActivity() {
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setBackgroundColor(Color.parseColor("#22272F"))
+                setBackgroundColor(Color.parseColor("#141418"))
                 setPadding(
                     DisplayHelper.dpToPx(context, 6f),
                     DisplayHelper.dpToPx(context, 6f),
@@ -190,7 +190,7 @@ class MacroEditorActivity : AppCompatActivity() {
             }
             val title = TextView(this).apply {
                 text = "${index + 1}. ${action.label}"
-                setTextColor(Color.parseColor(if (action.enabled) "#F1F5F9" else "#64748B"))
+                setTextColor(Color.parseColor(if (action.enabled) "#F8F5EC" else "#64748B"))
                 textSize = 12.5f
             }
             val detail = when (action.type) {

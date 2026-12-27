@@ -8,14 +8,18 @@ object Safety {
         "install", "install now", "open", "open app", "buy", "buy now", "download", "download now",
         "subscribe", "get", "get app", "get it", "update", "update now", "learn more", "shop now",
         "sign up", "play now", "visit site", "visit website", "purchase", "order now", "book now",
-        "try free", "try now", "start free trial"
+        "try free", "try now", "start free trial",
+        "mute", "unmute", "sound", "sound on", "sound off", "volume", "audio",
+        "info", "information", "about this ad", "why this ad", "feedback", "report",
+        "pause", "play", "replay", "share", "like", "comment", "follow", "more", "menu", "settings"
     )
     private val logged = HashSet<String>()
 
     fun isForbiddenLabel(raw: String): Boolean {
         val n = Labels.normalize(raw)
         if (n.isEmpty() || n.length > 30) return false
-        return n in forbidden || n.contains("sponsored") || n.contains("adchoices") || n.contains("ad choices")
+        return n in forbidden || n.contains("sponsored") || n.contains("adchoices") || n.contains("ad choices") ||
+            n.contains("why this ad") || n.contains("mute") || n.contains("unmute")
     }
 
     private fun overlapFraction(c: Rect, z: Rect): Float {

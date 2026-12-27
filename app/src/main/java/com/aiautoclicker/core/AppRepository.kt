@@ -35,11 +35,22 @@ class AppRepository(context: Context) {
             }
         }
         val rawLayout = parsed.toolbarLayout as ToolbarLayout?
-        return parsed.copy(
+        val base = parsed.copy(
             toolbarScale = if (parsed.toolbarScale <= 0f) 0.82f else parsed.toolbarScale.coerceIn(0.60f, 1.45f),
             toolbarLayout = rawLayout ?: ToolbarLayout.TWO_COLUMN,
             toolbarOrder = cleanOrder
         )
+        return if (parsed.settingsSchemaVersion < 2) {
+            base.copy(
+                showAdMonitor = true,
+                adMonitorExpanded = true,
+                adMonitorX = -1,
+                adMonitorY = -1,
+                settingsSchemaVersion = 2
+            )
+        } else {
+            base
+        }
     }
 
     @Synchronized

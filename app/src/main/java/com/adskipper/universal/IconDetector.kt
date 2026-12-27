@@ -70,18 +70,22 @@ object IconDetector {
         for (k in kept) {
             val r = Rect((k.x * fx).toInt(), (k.y * fy).toInt(), ((k.x + k.s) * fx).toInt(), ((k.y + k.s) * fy).toInt())
             if (menu != null && Rect.intersects(menu, r)) continue
-            val prior = prior(r.centerX().toFloat() / sw, r.centerY().toFloat() / sh)
-            val s = k.score * 0.85f * prior
-            out.add(Candidate(Source.ICON, "X icon", r, s, note = "shape ${"%.2f".format(k.score)} prior ${"%.2f".format(prior)}"))
+            val cxNorm = r.centerX().toFloat() / sw
+            val cyNorm = r.centerY().toFloat() / sh
+            val p = prior(cxNorm, cyNorm)
+            if (p <= 0f) continue
+            val s = k.score * 0.78f * p
+            out.add(Candidate(Source.ICON, "X icon", r, s, note = "shape ${"%.2f".format(k.score)} prior ${"%.2f".format(p)}"))
         }
         return out
     }
 
     private fun prior(fx: Float, fy: Float): Float {
-        val topCorner = fy < 0.2f && (fx < 0.25f || fx > 0.75f)
+        // Real ad close/skip buttons almost always sit in the top corners or side edges — never mid-video!
+        val topCorner = fy < 0.22f && (fx < 0.26f || fx > 0.74f)
         if (topCorner) return 1.0f
-        val edge = fy < 0.3f || fy > 0.8f || fx < 0.15f || fx > 0.85f
-        return if (edge) 0.9f else 0.8f
+        val topOrSideEdge = fy < 0.14f || (fy < 0.35f && (fx < 0.16f || fx > 0.84f))
+        return if (topOrSideEdge) 0.85f else 0f
     }
 
     private fun score(g: IntArray, x: Int, y: Int, s: Int, d0: Int, d1: Int): Float {

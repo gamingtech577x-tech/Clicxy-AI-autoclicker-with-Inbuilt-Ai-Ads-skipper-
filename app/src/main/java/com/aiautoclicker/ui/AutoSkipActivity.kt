@@ -140,6 +140,11 @@ class AutoSkipActivity : AppCompatActivity() {
             refreshEngineUi()
         }
 
+        binding.swShowAdMonitor.isChecked = s.showAdMonitor
+        binding.swShowAdMonitor.setOnCheckedChangeListener { _, checked ->
+            RuntimeState.setSettings(repo.updateSettings { it.copy(showAdMonitor = checked) })
+        }
+
         bindSeek(
             binding.sbSkipThr, binding.tvSkipThrLabel, 40,
             { Prefs.threshold }, { Prefs.threshold = it },
@@ -288,7 +293,7 @@ class AutoSkipActivity : AppCompatActivity() {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setBackgroundColor(Color.parseColor("#22272F"))
+                setBackgroundColor(Color.parseColor("#141418"))
                 setPadding(
                     DisplayHelper.dpToPx(context, 8f),
                     DisplayHelper.dpToPx(context, 6f),
@@ -305,7 +310,7 @@ class AutoSkipActivity : AppCompatActivity() {
                 val s = DisplayHelper.dpToPx(context, 38f)
                 layoutParams = LinearLayout.LayoutParams(s, s)
                 scaleType = ImageView.ScaleType.FIT_CENTER
-                setBackgroundColor(Color.parseColor("#121417"))
+                setBackgroundColor(Color.parseColor("#000000"))
                 val bmp = runCatching { BitmapFactory.decodeFile(ref.imagePath) }.getOrNull()
                 if (bmp != null) setImageBitmap(bmp) else setImageResource(R.drawable.ic_skip)
             }
@@ -319,12 +324,12 @@ class AutoSkipActivity : AppCompatActivity() {
             }
             val title = TextView(this).apply {
                 text = ref.name
-                setTextColor(Color.parseColor("#F1F5F9"))
+                setTextColor(Color.parseColor("#F8F5EC"))
                 textSize = 12.5f
             }
             val sub = TextView(this).apply {
                 text = "${ref.width}×${ref.height}px • min ${(ref.confidenceThreshold * 100).toInt()}%"
-                setTextColor(Color.parseColor("#94A3B8"))
+                setTextColor(Color.parseColor("#B0A899"))
                 textSize = 10.5f
             }
             col.addView(title)

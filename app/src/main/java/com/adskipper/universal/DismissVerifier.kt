@@ -47,7 +47,8 @@ object DismissVerifier {
         zones: List<Rect>,
         textRects: List<Rect>,
         sw: Int,
-        sh: Int
+        sh: Int,
+        countdownActive: Boolean = false
     ): List<Candidate> {
         val density = App.instance.resources.displayMetrics.density
         if (fresh) {
@@ -55,39 +56,52 @@ object DismissVerifier {
             for (c in raw) next[key(c.rect)] = minOf(5, prevCount(seen, c.rect) + 1)
             val before = seen
             seen = next
-            return evaluate(raw, before, true, adScore, app, zones, textRects, sw, sh, density)
+            return evaluate(raw, before, true, adScore, app, zones, textRects, sw, sh, density, countdownActive)
         }
-        return evaluate(raw, seen, false, adScore, app, zones, textRects, sw, sh, density)
+        return evaluate(raw, seen, false, adScore, app, zones, textRects, sw, sh, density, countdownActive)
+    }
+
+    private fun isCornerOrEdge(r: Rect, sw: Int, sh: Int): Boolean {
+        if (sw <= 0 || sh <= 0) return false
+        val fx = r.centerX().toFloat() / sw
+        val fy = r.centerY().toFloat() / sh
+        val topHalfCorner = fy <= 0.28f && (fx <= 0.28f || fx >= 0.72f)
+        val topBar = fy <= 0.14f
+        val sideEdge = fy <= 0.45f && (fx <= 0.16f || fx >= 0.84f)
+        return topHalfCorner || topBar || sideEdge
     }
 
     private fun evaluate(
         raw: List<Candidate>, counts: Map<String, Int>, fresh: Boolean, adScore: Float,
-        app: AppInstallDetector.Result?, zones: List<Rect>, textRects: List<Rect>, sw: Int, sh: Int, density: Float
+        app: AppInstallDetector.Result?, zones: List<Rect>, textRects: List<Rect>, sw: Int, sh: Int, density: Float,
+        countdownActive: Boolean
     ): List<Candidate> {
         val out = ArrayList<Candidate>()
         val log = ArrayList<String>()
         var quiet = 0
         for (c in raw) {
+            if (countdownActive) { quiet++; continue }
             val r = c.rect
             val where = "${r.flattenToString()} centre=(${r.centerX()},${r.centerY()})"
-            val head = "X-icon candidate $where method=${c.note}"
+            val head = "Visual candidate $where method=${c.note}"
             val bad = Coords.check(r, r.centerX(), r.centerY(), sw, sh)
             if (bad != null) { quiet++; continue }
             val sbH = barHeight("status_bar_height")
             val nbH = barHeight("navigation_bar_height")
             if (r.bottom <= sbH || (nbH > 0 && r.top >= sh - nbH)) { quiet++; continue }
             val dp = r.width() / density
-            if (dp < 9f || dp > 48f) { quiet++; continue }
+            if (dp < 9f || dp > 52f) { quiet++; continue }
             if (r.height() > r.width() * 1.6f || r.width() > r.height() * 1.6f) { quiet++; continue }
             val z = zones.firstOrNull { it.contains(r.centerX(), r.centerY()) || overlapFraction(r, it) >= 0.25f }
-            if (z != null) { log.add(head); log.add("  rejected: overlaps Install/Open/Buy/Download control ${z.flattenToString()}"); continue }
+            if (z != null) { log.add(head); log.add("  rejected: overlaps forbidden control ${z.flattenToString()}"); continue }
             val t = textRects.firstOrNull { overlapFraction(r, it) >= 0.35f }
             if (t != null) { quiet++; continue }
             val panel = app?.panel
             val kind = when {
-                adScore < 0.35f -> Kind.UNRELATED
+                adScore < 0.40f -> Kind.UNRELATED
                 panel != null && panel.contains(r.centerX(), r.centerY()) -> Kind.PANEL_X
-                else -> Kind.AD_X
+                isCornerOrEdge(r, sw, sh) -> Kind.AD_X
+                else -> Kind.UNRELATED
             }
             if (kind == Kind.UNRELATED) {
                 quiet++
