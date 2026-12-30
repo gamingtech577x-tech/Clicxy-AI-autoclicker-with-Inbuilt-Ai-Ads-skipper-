@@ -36,15 +36,21 @@ object SkipIconDetector {
             g[i] = ((((c shr 16) and 0xFF) * 299) + (((c shr 8) and 0xFF) * 587) + ((c and 0xFF) * 114)) / 1000
         }
         val hits = ArrayList<Hit>()
+        val topBand = (h * 0.28f).toInt()
+        val leftBand = (W * 0.26f).toInt()
+        val rightBand = (W * 0.74f).toInt()
         for (s in sizes) {
             if (s >= h) continue
             val stride = max(2, s / 6)
             var y = 0
-            while (y + s <= h) {
+            while (y + s <= h && y <= topBand) {
                 var x = 0
                 while (x + s <= W) {
-                    val sc = evalWindow(g, h, x, y, s)
-                    if (sc > 0f) hits.add(Hit(x, y, s, sc))
+                    val cx = x + s / 2
+                    if (cx <= leftBand || cx >= rightBand) {
+                        val sc = evalWindow(g, h, x, y, s)
+                        if (sc > 0f) hits.add(Hit(x, y, s, sc))
+                    }
                     x += stride
                 }
                 y += stride

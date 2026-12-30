@@ -5,7 +5,7 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
-/** Layer 4: merges the three detection layers and decides whether a tap is justified. */
+/** Layer 4: merges the three detection layers and decides whether a tap is strictly justified. */
 object Decision {
     class Fused(
         val tapX: Int,
@@ -73,25 +73,26 @@ object Decision {
         }
         fused.sortByDescending { it.confidence }
 
-        val th = (thresholdPct.coerceAtLeast(45)) / 100f
+        val th = (thresholdPct.coerceAtLeast(50)) / 100f
         val best = fused.firstOrNull { f ->
             if (f.confidence < th) return@firstOrNull false
             // While an ad countdown timer is actively running, ONLY allow explicit Skip/Close text buttons!
             if (countdownActive && f.parts.none { isExplicitTextSkip(it) }) return@firstOrNull false
-            // Unlabeled/weak candidates require strong ad context and multi-signal corroboration
-            if (f.weak && adScore < 0.65f) return@firstOrNull false
-            // Single visual-only shape (no OCR/A11y confirmation) needs strong confidence + clear ad context
+            // Weak labels ("continue", "not now") need very strong fullscreen ad context
+            if (f.weak && adScore < 0.80f) return@firstOrNull false
+            // Single visual-only shape (no OCR/A11y confirmation) needs strong confidence + confirmed ad context (>=0.62f)
             val visualOnly = f.parts.all { it.source == Source.VISUAL || it.source == Source.ICON }
-            if (visualOnly && (f.confidence < max(th, 0.66f) || adScore < 0.45f)) return@firstOrNull false
+            val hasAi = f.parts.any { it.note == "gemini ai" }
+            if (visualOnly && !hasAi && (f.confidence < max(th, 0.68f) || adScore < 0.62f)) return@firstOrNull false
             true
         }
         val reason = when {
             fused.isEmpty() -> "no safe dismiss-control candidates on screen"
-            adScore < 0.40f -> "ad context too weak (${fmt(adScore)})"
+            adScore < 0.55f -> "ad context too weak (${fmt(adScore)})"
             countdownActive && best == null -> "countdown running — waiting for Skip/Close button"
             best == null -> "best '${fused[0].label}' ${fmt(fused[0].confidence)} below threshold ${fmt(th)}"
             else -> "ok"
         }
-        return Verdict(fused, if (adScore >= 0.40f) best else null, reason)
+        return Verdict(fused, if (adScore >= 0.55f) best else null, reason)
     }
 }

@@ -374,16 +374,18 @@ class FloatingToolbarService : Service() {
         val metrics = DisplayHelper.getMetrics(this)
         val settings = RuntimeState.settings.value
 
+        val monScale = settings.adMonitorScale.let { if (it <= 0f) 1.0f else it.coerceIn(0.65f, 1.55f) }
+
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundResource(R.drawable.bg_toolbar)
             elevation = DisplayHelper.dpToPx(context, 8f).toFloat()
-            val pH = DisplayHelper.dpToPx(context, 8f)
-            val pV = DisplayHelper.dpToPx(context, 6f)
+            val pH = DisplayHelper.dpToPx(context, (8f * monScale).coerceIn(5f, 14f))
+            val pV = DisplayHelper.dpToPx(context, (6f * monScale).coerceIn(4f, 11f))
             setPadding(pH, pV, pH, pV)
         }
 
-        // Header strip: status dot + title + TEST badge + minimize chevron
+        // Header strip: status dot + title + TEST badge + S/M/L resize chip + minimize chevron
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -391,7 +393,7 @@ class FloatingToolbarService : Service() {
 
         val dot = TextView(this).apply {
             text = "●"
-            textSize = 11f
+            textSize = (11f * monScale).coerceIn(8f, 16f)
             setTextColor(androidx.core.content.ContextCompat.getColor(this@FloatingToolbarService, R.color.text_muted))
         }
         adMonitorDot = dot
@@ -400,12 +402,12 @@ class FloatingToolbarService : Service() {
         val title = TextView(this).apply {
             text = "AD MONITOR"
             setTextColor(androidx.core.content.ContextCompat.getColor(this@FloatingToolbarService, R.color.gold_bright))
-            textSize = 10f
+            textSize = (10f * monScale).coerceIn(7.5f, 14.5f)
             typeface = Typeface.DEFAULT_BOLD
             letterSpacing = 0.08f
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginStart = DisplayHelper.dpToPx(context, 5f)
-                marginEnd = DisplayHelper.dpToPx(context, 6f)
+                marginStart = DisplayHelper.dpToPx(context, 5f * monScale)
+                marginEnd = DisplayHelper.dpToPx(context, 6f * monScale)
             }
         }
         header.addView(title)
@@ -413,7 +415,7 @@ class FloatingToolbarService : Service() {
         val testBadge = TextView(this).apply {
             text = "TEST"
             setTextColor(androidx.core.content.ContextCompat.getColor(this@FloatingToolbarService, R.color.text_on_teal))
-            textSize = 8.5f
+            textSize = (8.5f * monScale).coerceIn(6.5f, 12f)
             typeface = Typeface.DEFAULT_BOLD
             setBackgroundResource(R.drawable.bg_collapsed_handle)
             val bpH = DisplayHelper.dpToPx(context, 5f)
@@ -428,10 +430,43 @@ class FloatingToolbarService : Service() {
         adMonitorTestBadge = testBadge
         header.addView(testBadge)
 
+        val sizeChip = TextView(this).apply {
+            text = when {
+                monScale < 0.85f -> "S"
+                monScale > 1.15f -> "L"
+                else -> "M"
+            }
+            setTextColor(androidx.core.content.ContextCompat.getColor(this@FloatingToolbarService, R.color.gold_bright))
+            textSize = (9f * monScale).coerceIn(7.5f, 12.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setBackgroundResource(R.drawable.bg_monitor_btn)
+            val spH = DisplayHelper.dpToPx(context, 5f)
+            val spV = DisplayHelper.dpToPx(context, 1.5f)
+            setPadding(spH, spV, spH, spV)
+            contentDescription = "Cycle Ad Monitor size (Small / Medium / Large)"
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = DisplayHelper.dpToPx(context, 4f) }
+            setOnClickListener {
+                val cur = RuntimeState.settings.value.adMonitorScale
+                val next = when {
+                    cur < 0.85f -> 1.0f
+                    cur < 1.15f -> 1.30f
+                    else -> 0.72f
+                }
+                val repo = AiAutoClickerApp.instance.repository
+                val updated = repo.updateSettings { it.copy(adMonitorScale = next) }
+                RuntimeState.setSettings(updated)
+                rebuildAdMonitorOverlay()
+            }
+        }
+        header.addView(sizeChip)
+
         val toggle = TextView(this).apply {
             text = if (settings.adMonitorExpanded) "▾" else "▴"
             setTextColor(androidx.core.content.ContextCompat.getColor(this@FloatingToolbarService, R.color.text_primary))
-            textSize = 13f
+            textSize = (13f * monScale).coerceIn(10f, 18f)
             setPadding(
                 DisplayHelper.dpToPx(context, 6f),
                 0,
@@ -475,19 +510,19 @@ class FloatingToolbarService : Service() {
         header.addView(toggle)
         root.addView(header)
 
-        // Collapsible body: live status + stats + quick micro-controls
+        // Collapsible body: live status + stats + quick micro-controls + resize handle
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            minimumWidth = DisplayHelper.dpToPx(context, 186f)
+            minimumWidth = DisplayHelper.dpToPx(context, (186f * monScale).coerceIn(124f, 290f))
             visibility = if (settings.adMonitorExpanded) View.VISIBLE else View.GONE
-            setPadding(0, DisplayHelper.dpToPx(context, 3f), 0, 0)
+            setPadding(0, DisplayHelper.dpToPx(context, 3f * monScale), 0, 0)
         }
         adMonitorBody = body
 
         val statusTv = TextView(this).apply {
             text = "Stopped"
             setTextColor(androidx.core.content.ContextCompat.getColor(this@FloatingToolbarService, R.color.text_primary))
-            textSize = 10.5f
+            textSize = (10.5f * monScale).coerceIn(8f, 15f)
             maxLines = 2
             ellipsize = android.text.TextUtils.TruncateAt.END
         }
@@ -497,17 +532,18 @@ class FloatingToolbarService : Service() {
         val statsTv = TextView(this).apply {
             text = "Ads 0 • Taps 0 • Closed 0 • Scans 0"
             setTextColor(androidx.core.content.ContextCompat.getColor(this@FloatingToolbarService, R.color.text_secondary))
-            textSize = 9.5f
-            setPadding(0, DisplayHelper.dpToPx(context, 2f), 0, DisplayHelper.dpToPx(context, 4f))
+            textSize = (9.5f * monScale).coerceIn(7f, 13.5f)
+            setPadding(0, DisplayHelper.dpToPx(context, 2f * monScale), 0, DisplayHelper.dpToPx(context, 4f * monScale))
         }
         adMonitorStats = statsTv
         body.addView(statsTv)
 
         val btnRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
-        val skipBtn = makeMonitorBtn("SKIP", themeHex(R.color.gold_bright)) { handleQuickToggleAutoSkip() }
-        val testBtn = makeMonitorBtn("TEST", themeHex(R.color.text_secondary)) {
+        val skipBtn = makeMonitorBtn("SKIP", themeHex(R.color.gold_bright), monScale) { handleQuickToggleAutoSkip() }
+        val testBtn = makeMonitorBtn("TEST", themeHex(R.color.text_secondary), monScale) {
             val next = !com.adskipper.universal.Prefs.testMode
             com.adskipper.universal.Prefs.testMode = next
             val repo = AiAutoClickerApp.instance.repository
@@ -515,7 +551,7 @@ class FloatingToolbarService : Service() {
             refreshAdMonitorUi()
             Toast.makeText(this, if (next) "Ad Skipper Test Mode ON" else "Ad Skipper Live Mode ON", Toast.LENGTH_SHORT).show()
         }
-        val pauseBtn = makeMonitorBtn("PAUSE", themeHex(R.color.text_primary)) {
+        val pauseBtn = makeMonitorBtn("PAUSE", themeHex(R.color.text_primary), monScale) {
             val eng = com.adskipper.universal.Engine
             when (eng.state) {
                 com.adskipper.universal.EngineState.RUNNING -> eng.pause()
@@ -524,7 +560,7 @@ class FloatingToolbarService : Service() {
             }
             refreshAdMonitorUi()
         }
-        val logBtn = makeMonitorBtn("LOG", themeHex(R.color.gold_primary)) {
+        val logBtn = makeMonitorBtn("LOG", themeHex(R.color.gold_primary), monScale) {
             openActivityFromOverlay(AutoSkipActivity::class.java)
         }
         adMonitorSkipBtn = skipBtn
@@ -535,6 +571,34 @@ class FloatingToolbarService : Service() {
         btnRow.addView(pauseBtn)
         btnRow.addView(logBtn)
         body.addView(btnRow)
+
+        val monFooter = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL or Gravity.END
+            setPadding(0, DisplayHelper.dpToPx(context, 2f), 0, 0)
+        }
+        val resizeHint = TextView(this).apply {
+            text = "${(monScale * 100).roundToInt()}%"
+            setTextColor(androidx.core.content.ContextCompat.getColor(this@FloatingToolbarService, R.color.text_muted))
+            textSize = 7.5f
+            setPadding(0, 0, DisplayHelper.dpToPx(context, 4f), 0)
+        }
+        val monResizeHandle = TextView(this).apply {
+            text = "◢"
+            setTextColor(androidx.core.content.ContextCompat.getColor(this@FloatingToolbarService, R.color.gold_bright))
+            textSize = (12f * monScale).coerceIn(10f, 16f)
+            setPadding(
+                DisplayHelper.dpToPx(context, 8f),
+                DisplayHelper.dpToPx(context, 1f),
+                DisplayHelper.dpToPx(context, 2f),
+                0
+            )
+            contentDescription = "Drag to resize Ad Monitor"
+        }
+        attachAdMonitorResizeListener(monResizeHandle, monScale, resizeHint)
+        monFooter.addView(resizeHint)
+        monFooter.addView(monResizeHandle)
+        body.addView(monFooter)
         root.addView(body)
 
         val lp = WindowManager.LayoutParams(
@@ -611,16 +675,67 @@ class FloatingToolbarService : Service() {
         return String.format("#%06X", 0xFFFFFF and c)
     }
 
-    private fun makeMonitorBtn(text: String, textColorHex: String, onClick: () -> Unit): TextView {
+    private fun rebuildAdMonitorOverlay() {
+        val wasVisible = adMonitorView != null
+        removeAdMonitorOverlay()
+        if (wasVisible && canDrawOverlays()) {
+            ensureAdMonitorOverlay()
+        }
+    }
+
+    private fun attachAdMonitorResizeListener(handle: View, startScale: Float, hintTv: TextView) {
+        var downRawX = 0f
+        var downRawY = 0f
+        var liveScale = startScale
+        handle.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downRawX = event.rawX
+                    downRawY = event.rawY
+                    liveScale = RuntimeState.settings.value.adMonitorScale.let { if (it <= 0f) 1.0f else it.coerceIn(0.65f, 1.55f) }
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = event.rawX - downRawX
+                    val dy = event.rawY - downRawY
+                    val deltaPx = (dx + dy) * 0.5f
+                    val next = (startScale + deltaPx / 260f).coerceIn(0.65f, 1.55f)
+                    if (abs(next - liveScale) >= 0.02f) {
+                        liveScale = next
+                        hintTv.text = "${(liveScale * 100).roundToInt()}%"
+                        val root = adMonitorView
+                        if (root != null) {
+                            val ratio = (liveScale / startScale).coerceIn(0.55f, 1.75f)
+                            root.pivotX = 0f
+                            root.pivotY = 0f
+                            root.scaleX = ratio
+                            root.scaleY = ratio
+                        }
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    val repo = AiAutoClickerApp.instance.repository
+                    val updated = repo.updateSettings { it.copy(adMonitorScale = liveScale) }
+                    RuntimeState.setSettings(updated)
+                    rebuildAdMonitorOverlay()
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    private fun makeMonitorBtn(text: String, textColorHex: String, scale: Float = 1.0f, onClick: () -> Unit): TextView {
         return TextView(this).apply {
             this.text = text
             setTextColor(Color.parseColor(textColorHex))
-            textSize = 8.5f
+            textSize = (8.5f * scale).coerceIn(7f, 12f)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             setBackgroundResource(R.drawable.bg_monitor_btn)
-            val pH = DisplayHelper.dpToPx(context, 4f)
-            val pV = DisplayHelper.dpToPx(context, 4f)
+            val pH = DisplayHelper.dpToPx(context, (4f * scale).coerceIn(2.5f, 8f))
+            val pV = DisplayHelper.dpToPx(context, (4f * scale).coerceIn(2.5f, 7f))
             setPadding(pH, pV, pH, pV)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                 setMargins(2, 0, 2, 0)

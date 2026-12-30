@@ -127,4 +127,56 @@ class AdDetectionFalsePositiveTest {
             AdContext.blockReason("com.android.vending", "google play install", playOverlay = true)
         )
     }
+
+    @Test
+    fun rewardedVideoCountdownsBlockPrematureTaps() {
+        assertTrue(Labels.isTimerText("Reward in 5s"))
+        assertTrue(Labels.isTimerText("You can skip in 4 seconds"))
+        assertTrue(Labels.isTimerText("You can close in 3s"))
+        assertTrue(Labels.isTimerText("Ad ends in 8"))
+        assertTrue(Labels.isTimerText("5s left"))
+        assertEquals(Labels.Kind.CLOSE, Labels.classify("Close Video"))
+        assertEquals(Labels.Kind.CLOSE, Labels.classify("Dismiss Video"))
+    }
+
+    @Test
+    fun mediationSdkActivitiesDetectedInstantly() {
+        assertTrue(AdContext.hasFullscreenSdkActivity("com.bytedance.sdk.openadsdk.activity.TTFullScreenVideoActivity"))
+        assertTrue(AdContext.hasFullscreenSdkActivity("com.mbridge.msdk.reward.player.MBRewardVideoActivity"))
+        assertTrue(AdContext.hasFullscreenSdkActivity("io.bidmachine.rendering.ad.fullscreen.FullScreenActivity"))
+        assertTrue(AdContext.hasFullscreenSdkActivity("com.moloco.sdk.xenoss.sdkdevkit.android.adrenderer.internal.vast.render.ad.VastAdActivity"))
+        assertTrue(AdContext.hasFullscreenSdkActivity("com.digitalturbine.ignite.AdActivity"))
+        assertFalse(AdContext.hasFullscreenSdkActivity("com.example.myapp.MainActivity"))
+    }
+
+    @Test
+    fun trapLabelsAreBlockedBySafetyGate() {
+        assertTrue(Safety.isForbiddenLabel("Claim Reward"))
+        assertTrue(Safety.isForbiddenLabel("Claim"))
+        assertTrue(Safety.isForbiddenLabel("Play Game"))
+        assertTrue(Safety.isForbiddenLabel("Get Started"))
+        assertTrue(Safety.isForbiddenLabel("Reward in 5s"))
+        assertTrue(Safety.isForbiddenLabel("Open Store"))
+        assertFalse(Safety.isForbiddenLabel("Skip Ad"))
+        assertFalse(Safety.isForbiddenLabel("Close"))
+    }
+
+    @Test
+    fun genericAdBadgeDoesNotTurnAppListingIntoFakeAppInstallAd() {
+        val res = AppInstallDetector.analyze(
+            texts = listOf("Google Play", "Install", "4.5", "Ad"),
+            lines = emptyList(),
+            sw = 1080,
+            sh = 2400
+        )
+        assertFalse("Generic 'Ad' badge alone should not count as SPONSORED indicator", res.isAd)
+
+        val realAd = AppInstallDetector.analyze(
+            texts = listOf("Google Play", "Install", "4.5", "Sponsored"),
+            lines = emptyList(),
+            sw = 1080,
+            sh = 2400
+        )
+        assertTrue("Sponsored Play install card must still be detected", realAd.isAd)
+    }
 }

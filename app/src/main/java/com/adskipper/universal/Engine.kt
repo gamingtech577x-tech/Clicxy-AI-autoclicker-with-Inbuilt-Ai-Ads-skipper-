@@ -19,10 +19,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
@@ -58,6 +60,7 @@ object Engine {
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
     private val pendingNotify = AtomicBoolean(false)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val wakeChannel = Channel<Unit>(Channel.CONFLATED)
     private var job: Job? = null
 
     private class Session(val startedAt: Long) {
@@ -75,6 +78,8 @@ object Engine {
     private var lastTapAt = 0L
     private var lastTapSig: IntArray? = null
     private var lastFrameSeq = -1L
+    private var lastIdleSig: IntArray? = null
+    @Volatile private var windowDirty = false
     private var adConfirmCount = 0
     private var lastAiSig: IntArray? = null
     private var aiNotAdSig: IntArray? = null
@@ -95,6 +100,19 @@ object Engine {
     private var lastBlankLogAt = 0L
 
     private val templateCache = LinkedHashMap<String, PixelFrame>()
+
+    /** Called immediately on TYPE_WINDOW_STATE_CHANGED to wake the loop with near-zero latency. */
+    fun onWindowChanged(pkg: String, cls: String) {
+        if (state != EngineState.RUNNING) return
+        windowDirty = true
+        lastFrameSeq = -1L
+        cache = null
+        hotUntil = max(hotUntil, SystemClock.elapsedRealtime() + 3500L)
+        if (AdContext.hasFullscreenSdkActivity(cls)) {
+            DebugLog.add("Instant wake: fullscreen ad activity ($cls)")
+        }
+        wakeChannel.trySend(Unit)
+    }
 
     fun invalidateTemplateCache() {
         synchronized(templateCache) {
@@ -153,6 +171,8 @@ object Engine {
         lastTapAt = 0L
         lastTapSig = null
         lastFrameSeq = -1L
+        lastIdleSig = null
+        windowDirty = false
         adConfirmCount = 0
         lastAiSig = null
         aiNotAdSig = null
@@ -337,7 +357,7 @@ object Engine {
                 DebugLog.add("Error: ${e.javaClass.simpleName} ${e.message}")
                 1500L
             }
-            delay(max(150L, wait))
+            withTimeoutOrNull(max(120L, wait)) { wakeChannel.receive() }
         }
     }
 
@@ -410,8 +430,18 @@ object Engine {
             zones.add(Rect(ov.left - 8, ov.top - 8, ov.right + 8, ov.bottom + 8))
         }
 
-        val needHeavy = (settings.autoSkipUseOcr || settings.autoSkipUseTemplateMatching) &&
-            (session != null || accAd.score >= 0.2f || now < hotUntil || now - lastHeavyAt >= Prefs.idleMs)
+        val isFsSdk = AdContext.hasFullscreenSdkActivity(winClass)
+        val fastA11ySafe = if (isFsSdk && !accAd.countdown && cands.isNotEmpty()) {
+            val safeA11y = Safety.filter(cands, zones, sw, sh)
+            Decision.evaluate(safeA11y, accAd.score, Prefs.threshold, countdownActive = false).chosen != null
+        } else {
+            false
+        }
+        val triggeredByWindow = windowDirty
+        windowDirty = false
+
+        val needHeavy = !fastA11ySafe && (settings.autoSkipUseOcr || settings.autoSkipUseTemplateMatching) &&
+            (triggeredByWindow || session != null || playOverlay || accAd.score >= 0.25f || now < hotUntil || now - lastHeavyAt >= Prefs.idleMs)
 
         var aiVetoed = false
         var aiConfirmedAd = false
@@ -447,6 +477,8 @@ object Engine {
                         } else {
                             warnedBlank = false
                             reportTransition(s)
+                            val idleDiff = lastIdleSig?.let { sigDiff(s, it) } ?: 99f
+                            lastIdleSig = s
                             sw = cap.realWidth
                             sh = cap.realHeight
                             val bw = cap.bitmap.width
@@ -458,39 +490,21 @@ object Engine {
                                 return Prefs.activeMs
                             }
                             scannedHeavy = true
-                            val isFresh = cap.frameSequence != lastFrameSeq || cache == null || (session != null && (session?.taps ?: 0) > 0 && lastTapSig == null)
+                            val isFresh = triggeredByWindow || idleDiff >= 4.0f || cap.frameSequence != lastFrameSeq || cache == null || (session != null && (session?.taps ?: 0) > 0 && lastTapSig == null)
                             lastFrameSeq = cap.frameSequence
                             val old = cache
-                            val c: Cache = if (!isFresh && old != null) {
-                                old
+                            val ocr = if (settings.autoSkipUseOcr) {
+                                if (!isFresh && old != null) old.ocr
+                                else OcrDetector.analyze(Frame(cap.bitmap, 1f / cap.scaleX, isFresh), menu, sw, sh)
                             } else {
-                                val frame = Frame(cap.bitmap, 1f / cap.scaleX, isFresh)
-                                val ocr = if (settings.autoSkipUseOcr) {
-                                    OcrDetector.analyze(frame, menu, sw, sh)
-                                } else {
-                                    OcrDetector.OcrResult(emptyList(), emptyList(), false, emptyList())
-                                }
-                                val icons = if (settings.autoSkipUseTemplateMatching) {
-                                    IconDetector.analyze(frame, menu, sw, sh)
-                                } else {
-                                    emptyList()
-                                }
-                                val visualList = ArrayList<Candidate>()
-                                if (settings.autoSkipUseTemplateMatching) {
-                                    visualList.addAll(XIconDetector.analyze(frame, menu, sw, sh))
-                                    visualList.addAll(SkipIconDetector.analyze(frame, menu, sw, sh))
-                                    visualList.addAll(matchCustomTemplates(cap.bitmap, cap.scaleX, cap.scaleY, sw, sh, menu))
-                                }
-                                val fresh = Cache(ocr, icons, visualList)
-                                cache = fresh
-                                fresh
+                                OcrDetector.OcrResult(emptyList(), emptyList(), false, emptyList())
                             }
                             adResult = AdContext.score(
-                                snap.texts + c.ocr.texts, snap.ids, snap.sdkHint, winClass,
-                                snap.countdown || c.ocr.countdown, sticky(now)
+                                snap.texts + ocr.texts, snap.ids, snap.sdkHint, winClass,
+                                snap.countdown || ocr.countdown, sticky(now)
                             )
                             // ---- Layer 3c: app-install advertisement recognition ----
-                            val app = AppInstallDetector.analyze(snap.texts + c.ocr.texts, c.ocr.lines, sw, sh)
+                            val app = AppInstallDetector.analyze(snap.texts + ocr.texts, ocr.lines, sw, sh)
                             if (app.isAd) {
                                 adResult = AdContext.Result(
                                     minOf(1f, adResult.score + app.boost),
@@ -500,6 +514,31 @@ object Engine {
                                 val m = AppInstallDetector.describe(app)
                                 if (m != lastAppLog) { DebugLog.add(m); lastAppLog = m }
                             } else lastAppLog = ""
+
+                            // Only run heavy pixel detectors when we actually have ad context, an active session, or a Play overlay!
+                            val runPixelDetectors = settings.autoSkipUseTemplateMatching &&
+                                (session != null || playOverlay || isFsSdk || adResult.score >= 0.55f || app.isAd)
+                            val c: Cache = if (!isFresh && old != null && (!runPixelDetectors || old.visual.isNotEmpty() || old.icons.isNotEmpty())) {
+                                old
+                            } else {
+                                val frame = Frame(cap.bitmap, 1f / cap.scaleX, isFresh)
+                                val icons = if (runPixelDetectors) {
+                                    IconDetector.analyze(frame, menu, sw, sh)
+                                } else {
+                                    emptyList()
+                                }
+                                val visualList = ArrayList<Candidate>()
+                                if (runPixelDetectors) {
+                                    visualList.addAll(XIconDetector.analyze(frame, menu, sw, sh))
+                                    visualList.addAll(SkipIconDetector.analyze(frame, menu, sw, sh))
+                                    visualList.addAll(matchCustomTemplates(cap.bitmap, cap.scaleX, cap.scaleY, sw, sh, menu))
+                                } else if (settings.autoSkipUseTemplateMatching && RuntimeState.skipReferences.value.any { it.enabled }) {
+                                    visualList.addAll(matchCustomTemplates(cap.bitmap, cap.scaleX, cap.scaleY, sw, sh, menu))
+                                }
+                                val fresh = Cache(ocr, icons, visualList)
+                                cache = fresh
+                                fresh
+                            }
                             for (l in c.ocr.lines) if (Safety.isForbiddenLabel(l.text)) zones.add(l.rect)
                             val textRects = ArrayList<Rect>()
                             for (ln in c.ocr.lines) {
@@ -519,7 +558,8 @@ object Engine {
                                 textRects,
                                 sw,
                                 sh,
-                                countdownActive = adResult.countdown
+                                countdownActive = adResult.countdown,
+                                strongFsActivity = isFsSdk
                             )
                             cands = cands + c.ocr.cands + verified + customVisual
 
@@ -682,8 +722,9 @@ object Engine {
 
         // ---- Session state machine ----
         val ad = adResult.score
-        val hasStrongFsSignal = playOverlay || adResult.reasons.any {
-            it.contains("fullscreen") || it.contains("skip/close") || it.contains("countdown") || it.contains("app-install") || it.startsWith("AI:")
+        val hasStrongFsSignal = playOverlay || isFsSdk || adResult.reasons.any {
+            it.contains("fullscreen") || it.contains("skip/close") || it.contains("countdown") ||
+                it.contains("reward granted") || it.startsWith("AI:")
         }
         val existing = session
         val s: Session
@@ -695,21 +736,22 @@ object Engine {
                     if (isAutoGuardMode) "Standby — AI verified normal app" else "Monitoring — AI verified normal app"
                 )
                 notifyChanged()
-                return 1000L
+                return 450L
             }
             if (aiWaitingCooldown && !aiConfirmedAd) {
                 adConfirmCount = 0
                 RuntimeState.setAdDetectedActive(false)
                 setStatus("Verifying screen with AI...")
                 notifyChanged()
-                return 900L
+                return 450L
             }
             val startSession = when {
                 aiConfirmedAd && now >= cooldownUntil -> true
-                (!aiReady || aiFallbackLocal) && ad >= 0.60f && hasStrongFsSignal && now >= cooldownUntil -> {
+                isFsSdk && ad >= 0.70f && now >= cooldownUntil -> true
+                (!aiReady || aiFallbackLocal) && ad >= 0.62f && hasStrongFsSignal && now >= cooldownUntil -> {
                     adConfirmCount++
                     if (adConfirmCount < 2) {
-                        hotUntil = max(hotUntil, now + 2500L)
+                        hotUntil = max(hotUntil, now + 2200L)
                         RuntimeState.setAdDetectedActive(false)
                         setStatus("Confirming ad (${adConfirmCount}/2)...")
                         notifyChanged()
@@ -730,15 +772,15 @@ object Engine {
                     scope.launch {
                         runCatching { com.aiautoclicker.AiAutoClickerApp.instance.automationEngine.pauseForAd() }
                     }
-                    DebugLog.add("AD CONFIRMED (${if (aiConfirmedAd) "Gemini AI" else "offline=${"%.2f".format(ad)}"}) — pausing Auto Clicker")
+                    DebugLog.add("AD CONFIRMED (${if (aiConfirmedAd) "Gemini AI" else if (isFsSdk) "SDK instant" else "offline=${"%.2f".format(ad)}"}) — pausing Auto Clicker")
                 } else {
-                    DebugLog.add("AD CONFIRMED (${if (aiConfirmedAd) "Gemini AI" else "offline=${"%.2f".format(ad)}"})")
+                    DebugLog.add("AD CONFIRMED (${if (aiConfirmedAd) "Gemini AI" else if (isFsSdk) "SDK instant" else "offline=${"%.2f".format(ad)}"})")
                 }
                 notifyChanged()
             } else {
                 adConfirmCount = 0
                 RuntimeState.setAdDetectedActive(false)
-                if (ad >= 0.35f) hotUntil = max(hotUntil, now + 2500L)
+                if (ad >= 0.35f) hotUntil = max(hotUntil, now + 2000L)
                 setStatus(
                     when {
                         ad >= 0.35f && hasStrongFsSignal -> "Possible ad - watching"
@@ -747,7 +789,7 @@ object Engine {
                     }
                 )
                 notifyChanged()
-                return if (hotUntil > now) Prefs.activeMs else 1000L
+                return if (hotUntil > now) Prefs.activeMs else 380L
             }
         } else {
             adConfirmCount = 0
@@ -863,19 +905,21 @@ object Engine {
         val rec = history[key]
         if (rec != null) {
             val recSig = rec.sig
-            val screenChanged = sig != null && recSig != null && sigDiff(sig, recSig) >= 4.0f
-            if (screenChanged) {
-                // Multi-skip stage advanced! Allow tapping the next Skip/Close button even in the exact same corner.
+            val elapsed = now - rec.at
+            val structuralChange = sig != null && recSig != null &&
+                (sigDiff(sig, recSig) >= 9.5f || cornerSigDiff(sig, recSig) >= 11.0f)
+            if (elapsed >= 1_400L && structuralChange) {
+                // Multi-skip stage genuinely advanced! Allow tapping the next Skip/Close button even in the same corner.
                 history.remove(key)
                 offlineTapStuck = false
                 offlineNoCandScans = 0
             } else {
-                if (now - rec.at < 1100L) {
+                if (elapsed < 1_400L) {
                     setStatus("Waiting for next ad stage", AutoSkipStatus.SCANNING)
                     return Prefs.activeMs
                 }
                 if (rec.count >= 2) {
-                    val m = "Not tapping '${f.label}' again: already tapped ${rec.count}x and screen unchanged"
+                    val m = "Not tapping '${f.label}' again: already tapped ${rec.count}x and control unchanged"
                     if (m != lastVerdictLog) { DebugLog.add(m); lastVerdictLog = m }
                     if (f.parts.none { it.note == "gemini ai" }) {
                         offlineTapStuck = true
@@ -1042,6 +1086,23 @@ object Engine {
         var s = 0L
         for (i in 0 until n) s += abs(a[i] - b[i])
         return s.toFloat() / n
+    }
+
+    /** Measures brightness change specifically in the top-left & top-right corner bands of the 16x32 grid. */
+    private fun cornerSigDiff(a: IntArray, b: IntArray): Float {
+        if (a.size < 16 * 32 || b.size < 16 * 32) return sigDiff(a, b)
+        var s = 0L
+        var cnt = 0
+        for (row in 0 until 8) {
+            for (col in 0 until 16) {
+                if (col <= 4 || col >= 11) {
+                    val idx = row * 16 + col
+                    s += abs(a[idx] - b[idx])
+                    cnt++
+                }
+            }
+        }
+        return if (cnt == 0) 0f else s.toFloat() / cnt
     }
 
     private fun isBlank(sig: IntArray): Boolean {

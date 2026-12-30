@@ -69,6 +69,7 @@ class AdAccessibilityService(private val delegate: AccessibilityService) {
         fun onWindowStateChanged(pkg: String, cls: String) {
             lastPkg = pkg
             lastClass = cls
+            Engine.onWindowChanged(pkg, cls)
         }
     }
 }

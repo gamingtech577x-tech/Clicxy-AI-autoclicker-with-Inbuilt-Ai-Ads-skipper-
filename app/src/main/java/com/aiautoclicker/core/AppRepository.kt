@@ -88,6 +88,11 @@ class AppRepository(context: Context) {
                 settingsSchemaVersion = 6
             )
         }
+        val safeMonitorScale = if (parsed.adMonitorScale <= 0f) 1.0f else parsed.adMonitorScale.coerceIn(0.65f, 1.55f)
+        migrated = migrated.copy(
+            adMonitorScale = safeMonitorScale,
+            settingsSchemaVersion = maxOf(migrated.settingsSchemaVersion, 7)
+        )
         return migrated
     }
 

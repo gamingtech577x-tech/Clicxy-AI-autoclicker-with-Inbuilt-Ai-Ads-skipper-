@@ -55,6 +55,7 @@ class AutoClickerAccessibilityService : AccessibilityService() {
         instance = this
         RuntimeState.setAccessibilityConnected(true)
         com.adskipper.universal.AdAccessibilityService.attach(this)
+        AccessibilityKeepAliveService.start(this)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -137,6 +138,7 @@ class AutoClickerAccessibilityService : AccessibilityService() {
             instance = null
             RuntimeState.setAccessibilityConnected(false)
             com.adskipper.universal.AdAccessibilityService.detach()
+            AccessibilityKeepAliveService.stop(this)
         }
         return super.onUnbind(intent)
     }
@@ -146,6 +148,7 @@ class AutoClickerAccessibilityService : AccessibilityService() {
             instance = null
             RuntimeState.setAccessibilityConnected(false)
             com.adskipper.universal.AdAccessibilityService.detach()
+            AccessibilityKeepAliveService.stop(this)
         }
         super.onDestroy()
     }

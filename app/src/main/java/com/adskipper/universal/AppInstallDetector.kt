@@ -5,9 +5,9 @@ import java.util.Locale
 
 /**
  * Specialised layer for full-screen app-install advertisements (Google Play style panels).
- * It only combines text indicators (accessibility text + OCR). A screen is called an app-install ad only when an
- * Install button AND at least two other independent indicators are present, so an ordinary app page with
- * one "Install" button is never classified on a single indicator.
+ * Only calls a screen an app-install ad when an Install button AND at least two other strong
+ * independent indicators are present, preventing ordinary app pages with a tiny banner from
+ * triggering false ad detections.
  */
 object AppInstallDetector {
     class Result(val isAd: Boolean, val indicators: List<String>, val panel: Rect?, val boost: Float)
@@ -32,8 +32,9 @@ object AppInstallDetector {
             n.contains("downloads") || n.startsWith("rated for") || dlCount.containsMatchIn(t) ||
             (t.length <= 5 && shortRating.matches(t))
         ) m = m or RATING
-        if (n == "ad" || n == "ads" || n.contains("sponsored") || n.contains("advertisement") ||
-            n.contains("adchoices") || n.contains("ad choices") || (n.startsWith("ad ") && n.length <= 24 && n.any { it.isDigit() })
+        if (n.contains("sponsored") || n.contains("advertisement") ||
+            n.contains("adchoices") || n.contains("ad choices") ||
+            Regex("^ad\\s+\\d+\\s+of\\s+\\d+$").matches(n)
         ) m = m or SPONSORED
         return m
     }
@@ -52,7 +53,9 @@ object AppInstallDetector {
         if (mask and INSTALL != 0) names.add("Install button")
         if (mask and RATING != 0) names.add("ratings/reviews/downloads")
         if (mask and SPONSORED != 0) names.add("sponsored/ad label")
-        val isAd = (mask and INSTALL != 0) && names.size >= 3
+        // Require explicit SPONSORED indicator + INSTALL + at least one more (PLAY or RATING)
+        // so normal app listings showing "Google Play" + "Install" + "4.5" NEVER trigger a false ad!
+        val isAd = (mask and INSTALL != 0) && (mask and SPONSORED != 0) && names.size >= 3
         var panel: Rect? = null
         if (isAd && rects.isNotEmpty() && sw > 0 && sh > 0) {
             val u = Rect(rects[0])
@@ -62,7 +65,12 @@ object AppInstallDetector {
             u.set(maxOf(0, u.left - mx), maxOf(0, u.top - my), minOf(sw, u.right + mx), minOf(sh, u.bottom + my))
             panel = u
         }
-        return Result(isAd, names, panel, if (isAd) 0.5f else 0f)
+        val boost = when {
+            !isAd -> 0f
+            names.size >= 4 -> 0.55f
+            else -> 0.35f
+        }
+        return Result(isAd, names, panel, boost)
     }
 
     fun describe(r: Result): String =

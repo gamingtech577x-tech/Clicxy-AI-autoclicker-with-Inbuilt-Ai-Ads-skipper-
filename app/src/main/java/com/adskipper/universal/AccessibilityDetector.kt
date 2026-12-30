@@ -5,7 +5,11 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import kotlin.math.min
 
-/** Layer 1: reads the accessibility tree and finds labelled dismiss controls. */
+/**
+ * Layer 1: reads the accessibility tree and finds labelled dismiss controls.
+ * Hardened with full try/catch + finally node recycling so closing windows or dying
+ * game/ad processes NEVER leak binder handles or crash the AccessibilityService.
+ */
 object AccessibilityDetector {
 
     private class St(val sw: Int, val sh: Int, val menu: Rect?) {
@@ -28,81 +32,111 @@ object AccessibilityDetector {
             if (wins != null) {
                 for (w in wins.sortedByDescending { it.layer }) {
                     if (w.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
-                    val r = w.root ?: continue
-                    if (r.packageName?.toString() == svc.packageName) {
+                    val r = try { w.root } catch (_: Throwable) { null } ?: continue
+                    val rPkg = try { r.packageName?.toString() } catch (_: Throwable) { null }
+                    if (rPkg == svc.packageName) {
                         recycle(r)
                         continue
                     }
                     roots.add(r)
                 }
             }
-        } catch (e: Exception) {
-            // fall back to the active window below
+        } catch (_: Throwable) {
+            // Fall back to the active window below
         }
         if (roots.isEmpty()) {
-            val r = svc.rootInActiveWindow
+            val r = try { svc.rootInActiveWindow } catch (_: Throwable) { null }
             if (r != null) {
-                if (r.packageName?.toString() != svc.packageName) roots.add(r) else recycle(r)
+                val rPkg = try { r.packageName?.toString() } catch (_: Throwable) { null }
+                if (rPkg != svc.packageName) roots.add(r) else recycle(r)
             }
         }
         var pkg = ""
         for (r in roots) {
-            r.packageName?.toString()?.let { if (it.isNotEmpty()) st.pkgs.add(it) }
-            if (pkg.isEmpty()) pkg = r.packageName?.toString() ?: ""
-            walk(r, 0, st, null)
-            recycle(r)
+            try {
+                val rPkg = r.packageName?.toString().orEmpty()
+                if (rPkg.isNotEmpty()) st.pkgs.add(rPkg)
+                if (pkg.isEmpty()) pkg = rPkg
+                walk(r, 0, st, null)
+            } catch (_: Throwable) {
+                // Window died mid-traversal; ignore cleanly
+            } finally {
+                recycle(r)
+            }
         }
         return ScreenSnapshot(pkg, st.texts, st.ids, st.cands, st.sdk, st.countdown, st.nodes, st.forbidden, ArrayList(st.pkgs))
     }
 
     private fun walk(node: AccessibilityNodeInfo, depth: Int, st: St, clickAncestor: Rect?) {
-        if (depth > 40 || st.nodes > 2500) return
+        if (depth > 32 || st.nodes > 1600) return
         st.nodes++
-        if (!node.isVisibleToUser) return
+        val visible = try { node.isVisibleToUser } catch (_: Throwable) { return }
+        if (!visible) return
         val r = Rect()
-        node.getBoundsInScreen(r)
-        val cls = node.className?.toString() ?: ""
-        val id = node.viewIdResourceName ?: ""
+        try { node.getBoundsInScreen(r) } catch (_: Throwable) { return }
+        val cls = try { node.className?.toString().orEmpty() } catch (_: Throwable) { "" }
+        val id = try { node.viewIdResourceName.orEmpty() } catch (_: Throwable) { "" }
+
         val isLargeContainer = st.sw > 0 && st.sh > 0 &&
-            r.width() >= st.sw * 0.60f && r.height() >= st.sh * 0.55f
+            r.width() >= st.sw * 0.55f && r.height() >= st.sh * 0.50f
         if (AdContext.hasFullscreenSdkActivity(cls) || (isLargeContainer && (AdContext.hasSdkHint(cls) || AdContext.hasSdkHint(id)))) {
             st.sdk = true
         }
-        if (id.isNotEmpty() && st.ids.size < 300) st.ids.add(id)
+        // Only record view IDs on large containers or explicit skip/close controls so tiny embedded banners never trigger false positives!
+        if (id.isNotEmpty() && st.ids.size < 200) {
+            val idLower = id.lowercase()
+            if (isLargeContainer || idLower.contains("skip") || idLower.contains("close") || idLower.contains("dismiss")) {
+                st.ids.add(id)
+            }
+        }
 
-        val effClick: Rect? = if (node.isClickable && !r.isEmpty) Rect(r) else clickAncestor
+        val isNodeClickable = try { node.isClickable } catch (_: Throwable) { false }
+        val effClick: Rect? = if (isNodeClickable && !r.isEmpty) Rect(r) else clickAncestor
 
         val labels = ArrayList<String>(2)
-        val t = node.text?.toString()
-        if (t != null && t.isNotBlank()) labels.add(t)
-        val d = node.contentDescription?.toString()
-        if (d != null && d.isNotBlank()) labels.add(d)
+        val t = try { node.text?.toString() } catch (_: Throwable) { null }
+        if (!t.isNullOrBlank()) labels.add(t)
+        val d = try { node.contentDescription?.toString() } catch (_: Throwable) { null }
+        if (!d.isNullOrBlank() && d != t) labels.add(d)
         for (l in labels) {
-            if (st.texts.size < 400) st.texts.add(l.take(80))
+            if (st.texts.size < 320) st.texts.add(l.take(80))
             if (!r.isEmpty && st.forbidden.size < 60 && Safety.isForbiddenLabel(l)) st.forbidden.add(Rect(r))
             consider(node, r, l, st, effClick, id)
         }
 
-        if (labels.isEmpty() && node.isClickable && node.isEnabled && !node.isEditable && node.childCount == 0 && !r.isEmpty) {
-            val dens = App.instance.resources.displayMetrics.density
-            val wd = r.width() / dens
-            val hd = r.height() / dens
-            val menu = st.menu
-            val squareish = r.width() <= r.height() * 1.4f && r.height() <= r.width() * 1.4f
-            if (wd in 14f..64f && hd in 14f..64f && squareish && (menu == null || !Rect.intersects(menu, r)) &&
-                st.cands.count { it.note == "unlabeled clickable icon" } < 12
-            ) {
-                st.cands.add(
-                    Candidate(Source.ACCESSIBILITY, "unlabeled icon", Rect(r), 0.5f, weak = true, note = "unlabeled clickable icon")
-                )
+        val childCount = try { node.childCount } catch (_: Throwable) { 0 }
+        if (labels.isEmpty() && isNodeClickable && childCount == 0 && !r.isEmpty) {
+            val enabled = try { node.isEnabled } catch (_: Throwable) { false }
+            val editable = try { node.isEditable } catch (_: Throwable) { true }
+            if (enabled && !editable) {
+                val dens = App.instance.resources.displayMetrics.density
+                val wd = r.width() / dens
+                val hd = r.height() / dens
+                val menu = st.menu
+                val squareish = r.width() <= r.height() * 1.4f && r.height() <= r.width() * 1.4f
+                val fx = if (st.sw > 0) r.centerX().toFloat() / st.sw else 0.5f
+                val fy = if (st.sh > 0) r.centerY().toFloat() / st.sh else 0.5f
+                val inCornerOrTop = fy <= 0.28f && (fx <= 0.26f || fx >= 0.74f)
+                if (inCornerOrTop && wd in 16f..60f && hd in 16f..60f && squareish &&
+                    (menu == null || !Rect.intersects(menu, r)) &&
+                    st.cands.count { it.note == "unlabeled clickable icon" } < 8
+                ) {
+                    st.cands.add(
+                        Candidate(Source.ACCESSIBILITY, "unlabeled icon", Rect(r), 0.52f, weak = true, note = "unlabeled clickable icon")
+                    )
+                }
             }
         }
 
-        val n = node.childCount
-        for (i in 0 until n) {
-            val c = node.getChild(i) ?: continue
-            walk(c, depth + 1, st, effClick)
-            recycle(c)
+        for (i in 0 until childCount) {
+            val c = try { node.getChild(i) } catch (_: Throwable) { null } ?: continue
+            try {
+                walk(c, depth + 1, st, effClick)
+            } catch (_: Throwable) {
+                // Child detached mid-walk
+            } finally {
+                recycle(c)
+            }
         }
     }
 
@@ -115,26 +149,34 @@ object AccessibilityDetector {
             st.cands.add(Candidate(Source.ACCESSIBILITY, label.trim(), Rect(r), 0f, pending = true, note = "countdown"))
             return
         }
-        if (node.isEditable) return
+        val editable = try { node.isEditable } catch (_: Throwable) { true }
+        val enabled = try { node.isEnabled } catch (_: Throwable) { false }
+        if (editable) return
         if (r.isEmpty || r.width() < 8 || r.height() < 8) return
-        if (area(r) > st.screenArea / 2) return
+        if (st.screenArea > 0L && area(r) > st.screenArea / 2) return
         val menu = st.menu
         if (menu != null && Rect.intersects(menu, r)) return
 
         val clickable = clickRect != null
         var tapRect = Rect(r)
-        if (clickRect != null && !clickRect.isEmpty && area(clickRect) <= st.screenArea * 15 / 100) {
+        if (clickRect != null && !clickRect.isEmpty && (st.screenArea <= 0L || area(clickRect) <= st.screenArea * 15 / 100)) {
             tapRect = Rect(clickRect)
         }
-        var score = if (clickable) 0.80f else 0.55f
+        var score = when {
+            kind == Labels.Kind.SKIP && clickable -> 0.88f
+            kind == Labels.Kind.CLOSE && clickable -> 0.82f
+            clickable -> 0.78f
+            kind == Labels.Kind.SKIP -> 0.62f
+            else -> 0.54f
+        }
         val idl = id.lowercase()
         if (idl.contains("skip") || idl.contains("close") || idl.contains("dismiss")) score += 0.08f
         val weak = kind == Labels.Kind.WEAK
-        if (weak) score = min(score, 0.50f)
+        if (weak) score = min(score, 0.48f)
         st.cands.add(
             Candidate(
-                Source.ACCESSIBILITY, label.trim(), Rect(r), min(score, 0.92f), tapRect,
-                pending = !node.isEnabled, weak = weak,
+                Source.ACCESSIBILITY, label.trim(), Rect(r), min(score, 0.96f), tapRect,
+                pending = !enabled, weak = weak,
                 note = if (clickable) "clickable" else "text-only"
             )
         )
@@ -144,7 +186,7 @@ object AccessibilityDetector {
     private fun recycle(n: AccessibilityNodeInfo) {
         try {
             n.recycle()
-        } catch (e: Exception) {
+        } catch (_: Throwable) {
             // ignore
         }
     }

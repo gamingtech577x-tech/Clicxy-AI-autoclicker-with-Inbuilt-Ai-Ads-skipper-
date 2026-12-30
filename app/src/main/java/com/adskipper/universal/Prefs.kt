@@ -9,7 +9,7 @@ object Prefs {
     }
 
     var threshold: Int
-        get() = sp.getInt("threshold", 65)
+        get() = sp.getInt("threshold", 68)
         set(v) { sp.edit().putInt("threshold", v).apply() }
 
     var timeoutSec: Int
@@ -21,7 +21,7 @@ object Prefs {
         set(v) { sp.edit().putInt("maxTaps", v).apply() }
 
     var idleSec: Int
-        get() = sp.getInt("idleSec", 3)
+        get() = sp.getInt("idleSec", 1)
         set(v) { sp.edit().putInt("idleSec", v).apply() }
 
     var testMode: Boolean
@@ -48,6 +48,6 @@ object Prefs {
         get() = sp.getBoolean("menuExpanded", true)
         set(v) { sp.edit().putBoolean("menuExpanded", v).apply() }
 
-    val idleMs: Long get() = idleSec * 1000L
-    val activeMs: Long = 700L
+    val idleMs: Long get() = idleSec.coerceAtLeast(1) * 1000L
+    val activeMs: Long = 260L
 }

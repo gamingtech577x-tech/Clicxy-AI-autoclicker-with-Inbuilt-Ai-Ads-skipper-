@@ -38,15 +38,23 @@ object XIconDetector {
         }
 
         val hits = ArrayList<Hit>()
+        val topBand = (h * 0.26f).toInt()
+        val sheetBottom = (h * 0.58f).toInt()
+        val leftBand = (W * 0.24f).toInt()
+        val rightBand = (W * 0.76f).toInt()
         for (s in sizes) {
             if (s >= h) continue
             val stride = max(2, s / 5)
             var y = 0
-            while (y + s <= h) {
+            while (y + s <= h && y <= sheetBottom) {
                 var x = 0
                 while (x + s <= W) {
-                    val hit = evalWindow(g, h, x, y, s)
-                    if (hit != null) hits.add(hit)
+                    val cx = x + s / 2
+                    val inScanBand = y <= topBand || cx <= leftBand || cx >= rightBand
+                    if (inScanBand) {
+                        val hit = evalWindow(g, h, x, y, s)
+                        if (hit != null) hits.add(hit)
+                    }
                     x += stride
                 }
                 y += stride
