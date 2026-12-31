@@ -177,7 +177,61 @@ class AutoClickerAccessibilityService : AccessibilityService() {
         suspendCancellableCoroutine<Boolean> { cont ->
             val started = try {
                 val path = Path().apply { moveTo(x, y) }
-                val stroke = GestureDescription.StrokeDescription(path, 0L, durationMs.coerceIn(25L, 250L))
+                val stroke = GestureDescription.StrokeDescription(path, 0L, durationMs.coerceIn(25L, 2500L))
+                val gesture = GestureDescription.Builder().addStroke(stroke).build()
+                dispatchGesture(gesture, object : GestureResultCallback() {
+                    override fun onCompleted(gestureDescription: GestureDescription?) {
+                        if (cont.isActive) cont.resume(true)
+                    }
+
+                    override fun onCancelled(gestureDescription: GestureDescription?) {
+                        if (cont.isActive) cont.resume(false)
+                    }
+                }, null)
+            } catch (_: Throwable) {
+                false
+            }
+            if (!started && cont.isActive) {
+                cont.resume(false)
+            }
+        }
+    }
+
+    /** Dispatches a long-press gesture at (x, y) using the authorized AccessibilityService. */
+    suspend fun performLongPress(
+        x: Float,
+        y: Float,
+        durationMs: Long = 650L,
+        expectedGeneration: Long? = null
+    ): Boolean = performTap(
+        x = x,
+        y = y,
+        durationMs = durationMs.coerceIn(450L, 2500L),
+        expectedGeneration = expectedGeneration
+    )
+
+    /** Dispatches a smooth linear swipe gesture from (x1, y1) to (x2, y2). */
+    suspend fun performSwipe(
+        x1: Float,
+        y1: Float,
+        x2: Float,
+        y2: Float,
+        durationMs: Long = 350L,
+        expectedGeneration: Long? = null
+    ): Boolean = withContext(Dispatchers.Main) {
+        if (expectedGeneration == null || !RuntimeState.canExecuteTap(expectedGeneration)) {
+            return@withContext false
+        }
+        if (x1.isNaN() || y1.isNaN() || x2.isNaN() || y2.isNaN()) return@withContext false
+        if (x1 < 0f || y1 < 0f || x2 < 0f || y2 < 0f) return@withContext false
+
+        suspendCancellableCoroutine<Boolean> { cont ->
+            val started = try {
+                val path = Path().apply {
+                    moveTo(x1, y1)
+                    lineTo(x2, y2)
+                }
+                val stroke = GestureDescription.StrokeDescription(path, 0L, durationMs.coerceIn(100L, 2500L))
                 val gesture = GestureDescription.Builder().addStroke(stroke).build()
                 dispatchGesture(gesture, object : GestureResultCallback() {
                     override fun onCompleted(gestureDescription: GestureDescription?) {

@@ -47,7 +47,11 @@ enum class MacroActionType {
     FIXED_TAP,
     OCR_MATCH,
     DELAY,
-    REPEAT
+    REPEAT,
+    LONG_PRESS,
+    SWIPE,
+    WAIT_TEXT,
+    WAIT_IMAGE
 }
 
 data class NormalizedRect(
@@ -129,8 +133,15 @@ data class MacroAction(
     val delayAfterMs: Long = 200L,
     val normX: Float = 0.5f,
     val normY: Float = 0.5f,
+    val endNormX: Float = 0.5f,
+    val endNormY: Float = 0.25f,
     val targetAreaId: String? = null,
     val fixedText: String? = null,
+    val templateRefId: String? = null,
+    val matchModeName: String = "PARTIAL",
+    val caseSensitive: Boolean = false,
+    val timeoutMs: Long = 15_000L,
+    val confidenceThreshold: Float = 0.85f,
     val durationMs: Long = 500L,
     val repeatCount: Int = 2,
     val repeatFromIndex: Int = 0
@@ -190,7 +201,20 @@ data class AppSettings(
     val aiMinCooldownSec: Int = 2,
     val aiDailyCallLimit: Int = 250,
     val aiSmartClickPrompt: String = "",
-    val settingsSchemaVersion: Int = 6,
+    // Per-feature On/Off toggles for the Advanced AI Automation Engine upgrade
+    val dynamicTrackingEnabled: Boolean = true,
+    val nlAutomationEnabled: Boolean = true,
+    val advancedMacroEnabled: Boolean = true,
+    val smartOcrRulesEnabled: Boolean = true,
+    val errorRecoveryEnabled: Boolean = true,
+    val historyLoggingEnabled: Boolean = true,
+    val recoveryMaxRetries: Int = 3,
+    val recoveryRetryIntervalMs: Long = 800L,
+    val recoveryMaxWaitMs: Long = 15_000L,
+    val recoveryAutoPause: Boolean = true,
+    val recoveryNotifyOnError: Boolean = true,
+    val recoveryLogAttempts: Boolean = true,
+    val settingsSchemaVersion: Int = 7,
     val activeMacroId: String? = null,
     val activeMode: AutomationMode = AutomationMode.OCR_MATCH,
     val lastTargetText: String = "",

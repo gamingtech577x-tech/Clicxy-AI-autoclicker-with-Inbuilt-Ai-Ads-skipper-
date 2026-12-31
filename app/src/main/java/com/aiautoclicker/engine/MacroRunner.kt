@@ -14,6 +14,11 @@ interface MacroExecutorHooks {
     suspend fun delayInterruptible(ms: Long): Boolean
     suspend fun executeFixedTap(action: MacroAction): Boolean
     suspend fun executeOcrMatch(action: MacroAction): Boolean
+    suspend fun executeLongPress(action: MacroAction): Boolean = executeFixedTap(action)
+    suspend fun executeSwipe(action: MacroAction): Boolean = true
+    suspend fun executeWaitText(action: MacroAction): Boolean = executeOcrMatch(action)
+    suspend fun executeWaitImage(action: MacroAction): Boolean = true
+    fun onStepStatus(actionId: String, status: String) {}
     fun onProgress(macroName: String, actionIndex: Int, totalActions: Int, actionLabel: String, cycle: Int, targetCycles: Int)
 }
 
@@ -109,7 +114,33 @@ class MacroRunner {
                             pausedMacroId = macro.id
                             return MacroExitReason.PAUSED
                         }
-                        hooks.executeFixedTap(action)
+                        hooks.onStepStatus(action.id, "Running")
+                        val ok = hooks.executeFixedTap(action)
+                        hooks.onStepStatus(action.id, if (ok) "Done" else "Failed")
+                    }
+
+                    MacroActionType.LONG_PRESS -> {
+                        if (!hooks.isRunning()) {
+                            pausedActionIndex = idx
+                            pausedCycle = cycle
+                            pausedMacroId = macro.id
+                            return MacroExitReason.PAUSED
+                        }
+                        hooks.onStepStatus(action.id, "Running")
+                        val ok = hooks.executeLongPress(action)
+                        hooks.onStepStatus(action.id, if (ok) "Done" else "Failed")
+                    }
+
+                    MacroActionType.SWIPE -> {
+                        if (!hooks.isRunning()) {
+                            pausedActionIndex = idx
+                            pausedCycle = cycle
+                            pausedMacroId = macro.id
+                            return MacroExitReason.PAUSED
+                        }
+                        hooks.onStepStatus(action.id, "Running")
+                        val ok = hooks.executeSwipe(action)
+                        hooks.onStepStatus(action.id, if (ok) "Done" else "Failed")
                     }
 
                     MacroActionType.OCR_MATCH -> {
@@ -119,10 +150,37 @@ class MacroRunner {
                             pausedMacroId = macro.id
                             return MacroExitReason.PAUSED
                         }
-                        hooks.executeOcrMatch(action)
+                        hooks.onStepStatus(action.id, "Running")
+                        val ok = hooks.executeOcrMatch(action)
+                        hooks.onStepStatus(action.id, if (ok) "Done" else "No match")
+                    }
+
+                    MacroActionType.WAIT_TEXT -> {
+                        if (!hooks.isRunning()) {
+                            pausedActionIndex = idx
+                            pausedCycle = cycle
+                            pausedMacroId = macro.id
+                            return MacroExitReason.PAUSED
+                        }
+                        hooks.onStepStatus(action.id, "Waiting")
+                        val ok = hooks.executeWaitText(action)
+                        hooks.onStepStatus(action.id, if (ok) "Matched" else "Timed out")
+                    }
+
+                    MacroActionType.WAIT_IMAGE -> {
+                        if (!hooks.isRunning()) {
+                            pausedActionIndex = idx
+                            pausedCycle = cycle
+                            pausedMacroId = macro.id
+                            return MacroExitReason.PAUSED
+                        }
+                        hooks.onStepStatus(action.id, "Waiting")
+                        val ok = hooks.executeWaitImage(action)
+                        hooks.onStepStatus(action.id, if (ok) "Matched" else "Timed out")
                     }
 
                     MacroActionType.DELAY -> {
+                        hooks.onStepStatus(action.id, "Waiting")
                         if (action.durationMs > 0L) {
                             if (!hooks.delayInterruptible(action.durationMs)) {
                                 pausedActionIndex = idx
@@ -131,6 +189,7 @@ class MacroRunner {
                                 return MacroExitReason.PAUSED
                             }
                         }
+                        hooks.onStepStatus(action.id, "Done")
                     }
 
                     MacroActionType.REPEAT -> {
@@ -138,10 +197,12 @@ class MacroRunner {
                         val maxRepeats = action.repeatCount.coerceAtLeast(1)
                         if (done < maxRepeats && idx > 0) {
                             localRepeatCounters[action.id] = done + 1
+                            hooks.onStepStatus(action.id, "Loop ${done + 1}/$maxRepeats")
                             val target = action.repeatFromIndex.coerceIn(0, idx - 1)
                             idx = target
                             continue
                         } else {
+                            hooks.onStepStatus(action.id, "Done")
                             localRepeatCounters.remove(action.id)
                         }
                     }

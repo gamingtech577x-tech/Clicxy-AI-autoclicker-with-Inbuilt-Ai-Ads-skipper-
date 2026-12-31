@@ -268,6 +268,55 @@ class MainActivity : AppCompatActivity() {
             binding.bodyDiagnostics.visibility = if (expand) View.VISIBLE else View.GONE
             binding.tvDiagChevron.text = if (expand) "▾" else "▸"
         }
+
+        binding.btnHubSmartAuto.setOnClickListener {
+            startActivity(Intent(this, SmartAutomationActivity::class.java))
+        }
+        binding.btnHubTracking.setOnClickListener {
+            startActivity(Intent(this, DynamicTrackingActivity::class.java))
+        }
+        binding.btnHubMacroStudio.setOnClickListener {
+            startActivity(Intent(this, MacroEditorActivity::class.java))
+        }
+        binding.btnHubOcrRules.setOnClickListener {
+            startActivity(Intent(this, OcrRulesActivity::class.java))
+        }
+        binding.btnHubRecovery.setOnClickListener {
+            startActivity(Intent(this, ErrorRecoveryActivity::class.java))
+        }
+        binding.btnHubHistory.setOnClickListener {
+            startActivity(Intent(this, AutomationHistoryActivity::class.java))
+        }
+        binding.tvToggleHubSwitches.setOnClickListener {
+            val show = binding.containerHubSwitches.visibility != View.VISIBLE
+            binding.containerHubSwitches.visibility = if (show) View.VISIBLE else View.GONE
+        }
+
+        val repo = AiAutoClickerApp.instance.repository
+        binding.swHubNl.setOnCheckedChangeListener { v, checked ->
+            if (!v.isPressed) return@setOnCheckedChangeListener
+            RuntimeState.setSettings(repo.updateSettings { it.copy(nlAutomationEnabled = checked) })
+        }
+        binding.swHubTracking.setOnCheckedChangeListener { v, checked ->
+            if (!v.isPressed) return@setOnCheckedChangeListener
+            RuntimeState.setSettings(repo.updateSettings { it.copy(dynamicTrackingEnabled = checked) })
+        }
+        binding.swHubMacro.setOnCheckedChangeListener { v, checked ->
+            if (!v.isPressed) return@setOnCheckedChangeListener
+            RuntimeState.setSettings(repo.updateSettings { it.copy(advancedMacroEnabled = checked) })
+        }
+        binding.swHubOcrRules.setOnCheckedChangeListener { v, checked ->
+            if (!v.isPressed) return@setOnCheckedChangeListener
+            RuntimeState.setSettings(repo.updateSettings { it.copy(smartOcrRulesEnabled = checked) })
+        }
+        binding.swHubRecovery.setOnCheckedChangeListener { v, checked ->
+            if (!v.isPressed) return@setOnCheckedChangeListener
+            RuntimeState.setSettings(repo.updateSettings { it.copy(errorRecoveryEnabled = checked) })
+        }
+        binding.swHubHistory.setOnCheckedChangeListener { v, checked ->
+            if (!v.isPressed) return@setOnCheckedChangeListener
+            RuntimeState.setSettings(repo.updateSettings { it.copy(historyLoggingEnabled = checked) })
+        }
     }
 
     private fun setMode(mode: AutomationMode) {
@@ -388,6 +437,20 @@ class MainActivity : AppCompatActivity() {
                 }
                 binding.tvAiCallsMain.text = "${RuntimeState.aiCallsToday.value}/${settings.aiDailyCallLimit} today"
                 binding.tvTestModeBadge.visibility = if (settings.ocrTestMode || settings.autoSkipTestMode) View.VISIBLE else View.GONE
+
+                // Sync Smart Automation Hub quick switches + live ON/OFF labels
+                binding.swHubNl.isChecked = settings.nlAutomationEnabled
+                binding.swHubTracking.isChecked = settings.dynamicTrackingEnabled
+                binding.swHubMacro.isChecked = settings.advancedMacroEnabled
+                binding.swHubOcrRules.isChecked = settings.smartOcrRulesEnabled
+                binding.swHubRecovery.isChecked = settings.errorRecoveryEnabled
+                binding.swHubHistory.isChecked = settings.historyLoggingEnabled
+                binding.btnHubSmartAuto.text = "Smart Auto • ${if (settings.nlAutomationEnabled) "ON" else "OFF"}"
+                binding.btnHubTracking.text = "Tracking • ${if (settings.dynamicTrackingEnabled) "ON" else "OFF"}"
+                binding.btnHubMacroStudio.text = "Macro Studio • ${if (settings.advancedMacroEnabled) "ON" else "OFF"}"
+                binding.btnHubOcrRules.text = "OCR & Rules • ${if (settings.smartOcrRulesEnabled) "ON" else "OFF"}"
+                binding.btnHubRecovery.text = "Recovery • ${if (settings.errorRecoveryEnabled) "ON" else "OFF"}"
+                binding.btnHubHistory.text = "History • ${if (settings.historyLoggingEnabled) "ON" else "OFF"}"
             }
         }
 

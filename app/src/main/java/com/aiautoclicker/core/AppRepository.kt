@@ -88,7 +88,28 @@ class AppRepository(context: Context) {
                 settingsSchemaVersion = 6
             )
         }
-        return migrated
+        if (parsed.settingsSchemaVersion < 7) {
+            migrated = migrated.copy(
+                dynamicTrackingEnabled = true,
+                nlAutomationEnabled = true,
+                advancedMacroEnabled = true,
+                smartOcrRulesEnabled = true,
+                errorRecoveryEnabled = true,
+                historyLoggingEnabled = true,
+                recoveryMaxRetries = 3,
+                recoveryRetryIntervalMs = 800L,
+                recoveryMaxWaitMs = 15_000L,
+                recoveryAutoPause = true,
+                recoveryNotifyOnError = true,
+                recoveryLogAttempts = true,
+                settingsSchemaVersion = 7
+            )
+        }
+        return migrated.copy(
+            recoveryMaxRetries = migrated.recoveryMaxRetries.coerceIn(0, 10),
+            recoveryRetryIntervalMs = migrated.recoveryRetryIntervalMs.coerceIn(250L, 10_000L),
+            recoveryMaxWaitMs = migrated.recoveryMaxWaitMs.coerceIn(2_000L, 120_000L)
+        )
     }
 
     @Synchronized
@@ -260,6 +281,101 @@ class AppRepository(context: Context) {
         prefs.edit().putString(KEY_TAP_MARKERS, gson.toJson(markers)).apply()
     }
 
+    // ---------------- Tracked Targets (Feature 1) ----------------
+
+    @Synchronized
+    fun loadTrackedTargets(): List<com.aiautoclicker.automation.TrackedTarget> {
+        val json = prefs.getString(KEY_TRACKED_TARGETS, null) ?: return emptyList()
+        val type = object : TypeToken<List<com.aiautoclicker.automation.TrackedTarget>>() {}.type
+        return runCatching {
+            gson.fromJson<List<com.aiautoclicker.automation.TrackedTarget>>(json, type) ?: emptyList()
+        }.getOrDefault(emptyList())
+    }
+
+    @Synchronized
+    fun saveTrackedTargets(list: List<com.aiautoclicker.automation.TrackedTarget>) {
+        prefs.edit().putString(KEY_TRACKED_TARGETS, gson.toJson(list)).apply()
+    }
+
+    @Synchronized
+    fun upsertTrackedTarget(target: com.aiautoclicker.automation.TrackedTarget): List<com.aiautoclicker.automation.TrackedTarget> {
+        val list = loadTrackedTargets().toMutableList()
+        val idx = list.indexOfFirst { it.id == target.id }
+        val stamped = target.copy(updatedAt = System.currentTimeMillis())
+        if (idx >= 0) list[idx] = stamped else list.add(stamped)
+        saveTrackedTargets(list)
+        return list
+    }
+
+    @Synchronized
+    fun deleteTrackedTarget(id: String): List<com.aiautoclicker.automation.TrackedTarget> {
+        val list = loadTrackedTargets().filterNot { it.id == id }
+        saveTrackedTargets(list)
+        return list
+    }
+
+    // ---------------- Conditional OCR Rules (Feature 4) ----------------
+
+    @Synchronized
+    fun loadAutomationRules(): List<com.aiautoclicker.automation.AutomationRule> {
+        val json = prefs.getString(KEY_AUTOMATION_RULES, null) ?: return emptyList()
+        val type = object : TypeToken<List<com.aiautoclicker.automation.AutomationRule>>() {}.type
+        return runCatching {
+            gson.fromJson<List<com.aiautoclicker.automation.AutomationRule>>(json, type) ?: emptyList()
+        }.getOrDefault(emptyList())
+    }
+
+    @Synchronized
+    fun saveAutomationRules(list: List<com.aiautoclicker.automation.AutomationRule>) {
+        prefs.edit().putString(KEY_AUTOMATION_RULES, gson.toJson(list)).apply()
+    }
+
+    @Synchronized
+    fun upsertAutomationRule(rule: com.aiautoclicker.automation.AutomationRule): List<com.aiautoclicker.automation.AutomationRule> {
+        val list = loadAutomationRules().toMutableList()
+        val idx = list.indexOfFirst { it.id == rule.id }
+        val stamped = rule.copy(updatedAt = System.currentTimeMillis())
+        if (idx >= 0) list[idx] = stamped else list.add(stamped)
+        saveAutomationRules(list)
+        return list
+    }
+
+    @Synchronized
+    fun deleteAutomationRule(id: String): List<com.aiautoclicker.automation.AutomationRule> {
+        val list = loadAutomationRules().filterNot { it.id == id }
+        saveAutomationRules(list)
+        return list
+    }
+
+    // ---------------- Automation History (Feature 5) ----------------
+
+    @Synchronized
+    fun loadHistory(): List<com.aiautoclicker.automation.AutomationEvent> {
+        val json = prefs.getString(KEY_HISTORY, null) ?: return emptyList()
+        val type = object : TypeToken<List<com.aiautoclicker.automation.AutomationEvent>>() {}.type
+        return runCatching {
+            gson.fromJson<List<com.aiautoclicker.automation.AutomationEvent>>(json, type) ?: emptyList()
+        }.getOrDefault(emptyList())
+    }
+
+    @Synchronized
+    fun appendHistory(event: com.aiautoclicker.automation.AutomationEvent): List<com.aiautoclicker.automation.AutomationEvent> {
+        val next = ArrayList<com.aiautoclicker.automation.AutomationEvent>(MAX_HISTORY_ITEMS)
+        next.add(event)
+        val existing = loadHistory()
+        for (item in existing) {
+            if (next.size >= MAX_HISTORY_ITEMS) break
+            next.add(item)
+        }
+        prefs.edit().putString(KEY_HISTORY, gson.toJson(next)).apply()
+        return next
+    }
+
+    @Synchronized
+    fun clearHistory() {
+        prefs.edit().remove(KEY_HISTORY).apply()
+    }
+
     companion object {
         private const val PREFS_NAME = "ai_auto_clicker_prefs"
         private const val KEY_SETTINGS = "settings_json"
@@ -267,5 +383,9 @@ class AppRepository(context: Context) {
         private const val KEY_MACROS = "macros_json"
         private const val KEY_SKIP_REFS = "skip_refs_json"
         private const val KEY_TAP_MARKERS = "tap_markers_json"
+        private const val KEY_TRACKED_TARGETS = "tracked_targets_json"
+        private const val KEY_AUTOMATION_RULES = "automation_rules_json"
+        private const val KEY_HISTORY = "automation_history_json"
+        private const val MAX_HISTORY_ITEMS = 500
     }
 }

@@ -1419,7 +1419,13 @@ class FloatingToolbarService : Service() {
         val macro = RuntimeState.macros.value.firstOrNull { it.id == activeId }
             ?: RuntimeState.macros.value.firstOrNull()
             ?: return false
-        return macro.actions.any { it.enabled && it.type == MacroActionType.OCR_MATCH }
+        return macro.actions.any {
+            it.enabled && (
+                it.type == MacroActionType.OCR_MATCH ||
+                    it.type == MacroActionType.WAIT_TEXT ||
+                    it.type == MacroActionType.WAIT_IMAGE
+                )
+        }
     }
 
     private fun handleQuickToggleAutoSkip() {

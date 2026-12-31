@@ -60,6 +60,32 @@
             android:taskAffinity=""
             android:launchMode="singleInstance" />
 
+        <activity
+            android:name=".ui.SmartAutomationActivity"
+            android:exported="false"
+            android:label="Smart Automation"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".ui.DynamicTrackingActivity"
+            android:exported="false"
+            android:label="Dynamic Tracking" />
+
+        <activity
+            android:name=".ui.OcrRulesActivity"
+            android:exported="false"
+            android:label="OCR &amp; Conditions" />
+
+        <activity
+            android:name=".ui.ErrorRecoveryActivity"
+            android:exported="false"
+            android:label="Error Recovery" />
+
+        <activity
+            android:name=".ui.AutomationHistoryActivity"
+            android:exported="false"
+            android:label="Automation History" />
+
         <service
             android:name=".service.AutoClickerAccessibilityService"
             android:exported="true"

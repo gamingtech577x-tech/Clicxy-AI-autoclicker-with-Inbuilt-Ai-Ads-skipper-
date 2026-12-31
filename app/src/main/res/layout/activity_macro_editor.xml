@@ -74,6 +74,70 @@
             android:orientation="vertical"
             android:padding="12dp">
 
+            <!-- Master On/Off + Import/Export Bar -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_card"
+                android:orientation="vertical"
+                android:padding="10dp"
+                android:layout_marginBottom="10dp">
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/swAdvancedMacro"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Enable Advanced Macro Studio"
+                    android:textColor="@color/text_primary"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:layout_marginTop="4dp">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnImportMacro"
+                        android:layout_width="0dp"
+                        android:layout_height="36dp"
+                        android:layout_weight="1"
+                        android:layout_marginEnd="4dp"
+                        android:background="@drawable/bg_btn_secondary_glass"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:text="Import JSON"
+                        android:textAllCaps="false"
+                        android:textColor="@color/teal_bright"
+                        android:textSize="11.5sp"
+                        app:backgroundTint="@null" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnExportMacro"
+                        android:layout_width="0dp"
+                        android:layout_height="36dp"
+                        android:layout_weight="1"
+                        android:layout_marginStart="4dp"
+                        android:background="@drawable/bg_btn_secondary_glass"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:text="Export JSON"
+                        android:textAllCaps="false"
+                        android:textColor="@color/teal_bright"
+                        android:textSize="11.5sp"
+                        app:backgroundTint="@null" />
+                </LinearLayout>
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="Tip: Android blocks silent touch-sniffing inside other apps. Use '+ Point' on the floating toolbar to capture authorized tap positions, or 'Add Action' for Long Press, Swipe, Wait Text &amp; Wait Image."
+                    android:textColor="@color/text_secondary"
+                    android:textSize="10.5sp" />
+            </LinearLayout>
+
             <!-- Macro Selector Card -->
             <LinearLayout
                 android:layout_width="match_parent"

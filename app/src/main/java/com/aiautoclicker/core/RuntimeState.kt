@@ -71,6 +71,24 @@ object RuntimeState {
     private val _aiCallsToday = MutableStateFlow(0)
     val aiCallsToday: StateFlow<Int> = _aiCallsToday.asStateFlow()
 
+    private val _trackedTargets = MutableStateFlow<List<com.aiautoclicker.automation.TrackedTarget>>(emptyList())
+    val trackedTargets: StateFlow<List<com.aiautoclicker.automation.TrackedTarget>> = _trackedTargets.asStateFlow()
+
+    private val _automationRules = MutableStateFlow<List<com.aiautoclicker.automation.AutomationRule>>(emptyList())
+    val automationRules: StateFlow<List<com.aiautoclicker.automation.AutomationRule>> = _automationRules.asStateFlow()
+
+    private val _automationHistory = MutableStateFlow<List<com.aiautoclicker.automation.AutomationEvent>>(emptyList())
+    val automationHistory: StateFlow<List<com.aiautoclicker.automation.AutomationEvent>> = _automationHistory.asStateFlow()
+
+    private val _activeWorkflow = MutableStateFlow<com.aiautoclicker.automation.AutomationWorkflow?>(null)
+    val activeWorkflow: StateFlow<com.aiautoclicker.automation.AutomationWorkflow?> = _activeWorkflow.asStateFlow()
+
+    private val _macroStepStatuses = MutableStateFlow<Map<String, String>>(emptyMap())
+    val macroStepStatuses: StateFlow<Map<String, String>> = _macroStepStatuses.asStateFlow()
+
+    private val _pendingAmbiguityMessage = MutableStateFlow<String?>(null)
+    val pendingAmbiguityMessage: StateFlow<String?> = _pendingAmbiguityMessage.asStateFlow()
+
     fun setAdDetectedActive(active: Boolean) {
         _adDetectedActive.value = active
     }
@@ -89,6 +107,36 @@ object RuntimeState {
 
     fun setAiCallsToday(count: Int) {
         _aiCallsToday.value = count
+    }
+
+    fun setTrackedTargets(list: List<com.aiautoclicker.automation.TrackedTarget>) {
+        _trackedTargets.value = list
+    }
+
+    fun setAutomationRules(list: List<com.aiautoclicker.automation.AutomationRule>) {
+        _automationRules.value = list
+    }
+
+    fun setAutomationHistory(list: List<com.aiautoclicker.automation.AutomationEvent>) {
+        _automationHistory.value = list
+    }
+
+    fun setActiveWorkflow(wf: com.aiautoclicker.automation.AutomationWorkflow?) {
+        _activeWorkflow.value = wf
+    }
+
+    fun updateMacroStepStatus(actionId: String, status: String) {
+        val next = _macroStepStatuses.value.toMutableMap()
+        next[actionId] = status
+        _macroStepStatuses.value = next
+    }
+
+    fun clearMacroStepStatuses() {
+        _macroStepStatuses.value = emptyMap()
+    }
+
+    fun setPendingAmbiguityMessage(msg: String?) {
+        _pendingAmbiguityMessage.value = msg
     }
 
     /**

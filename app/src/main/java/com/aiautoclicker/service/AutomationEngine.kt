@@ -46,7 +46,7 @@ class AutomationEngine(
     private val repository: AppRepository
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val ocrEngine = OcrEngine()
+    internal val ocrEngine = OcrEngine()
     private val macroRunner = MacroRunner()
     private val stabilityGuard = StabilityGuard()
 
@@ -701,6 +701,152 @@ class AutomationEngine(
                 }
             }
 
+            override suspend fun executeLongPress(action: MacroAction): Boolean {
+                if (!RuntimeState.canExecuteTap(generation)) return false
+                val metrics = DisplayHelper.getMetrics(context)
+                val x = (action.normX.coerceIn(0f, 1f) * metrics.width).roundToInt()
+                val y = (action.normY.coerceIn(0f, 1f) * metrics.height).roundToInt()
+                val ok = AutoClickerAccessibilityService.instance?.performLongPress(
+                    x = x.toFloat(),
+                    y = y.toFloat(),
+                    durationMs = action.durationMs.coerceAtLeast(500L),
+                    expectedGeneration = generation
+                ) == true
+                com.aiautoclicker.AiAutoClickerApp.instance.coordinator.recordEvent(
+                    source = "Macro",
+                    actionName = action.label,
+                    detectionResult = "Long press ($x,$y)",
+                    status = if (ok) com.aiautoclicker.automation.EventStatus.SUCCESS else com.aiautoclicker.automation.EventStatus.FAILED,
+                    finalResult = if (ok) "Completed" else "Cancelled"
+                )
+                return ok
+            }
+
+            override suspend fun executeSwipe(action: MacroAction): Boolean {
+                if (!RuntimeState.canExecuteTap(generation)) return false
+                val metrics = DisplayHelper.getMetrics(context)
+                val ok = AutoClickerAccessibilityService.instance?.performSwipe(
+                    x1 = action.normX.coerceIn(0f, 1f) * metrics.width,
+                    y1 = action.normY.coerceIn(0f, 1f) * metrics.height,
+                    x2 = action.endNormX.coerceIn(0f, 1f) * metrics.width,
+                    y2 = action.endNormY.coerceIn(0f, 1f) * metrics.height,
+                    durationMs = action.durationMs.coerceIn(150L, 2000L),
+                    expectedGeneration = generation
+                ) == true
+                com.aiautoclicker.AiAutoClickerApp.instance.coordinator.recordEvent(
+                    source = "Macro",
+                    actionName = action.label,
+                    detectionResult = "Swipe gesture",
+                    status = if (ok) com.aiautoclicker.automation.EventStatus.SUCCESS else com.aiautoclicker.automation.EventStatus.FAILED,
+                    finalResult = if (ok) "Completed" else "Cancelled"
+                )
+                return ok
+            }
+
+            override suspend fun executeWaitText(action: MacroAction): Boolean {
+                val query = action.fixedText.orEmpty().trim()
+                if (query.isEmpty()) return false
+                val mode = runCatching { com.aiautoclicker.automation.TextMatchMode.valueOf(action.matchModeName) }
+                    .getOrDefault(com.aiautoclicker.automation.TextMatchMode.PARTIAL)
+                val deadline = System.currentTimeMillis() + action.timeoutMs.coerceIn(2_000L, 120_000L)
+                val areaRect = action.targetAreaId?.let { id ->
+                    RuntimeState.targetAreas.value.firstOrNull { it.id == id }?.rect
+                }
+                while (RuntimeState.canExecuteTap(generation) && System.currentTimeMillis() < deadline) {
+                    val capSvc = ScreenCaptureService.instance
+                    if (capSvc == null) {
+                        delay(400L)
+                        continue
+                    }
+                    val cap = capSvc.captureFrameInfo(hideOverlaysTemporarily = false)
+                    if (cap == null) {
+                        delay(350L)
+                        continue
+                    }
+                    val found = try {
+                        val ocr = ocrEngine.recognizeFull(cap.bitmap, scaleX = cap.scaleX, scaleY = cap.scaleY)
+                        val tmp = com.aiautoclicker.automation.TrackedTarget(
+                            name = action.label,
+                            textQuery = query,
+                            region = areaRect,
+                            matchMode = mode,
+                            caseSensitive = action.caseSensitive,
+                            minConfidence = action.confidenceThreshold
+                        )
+                        com.aiautoclicker.automation.DynamicElementTracker.trackByOcr(
+                            tmp, ocr.elements, cap.realWidth, cap.realHeight, RuntimeState.overlayExclusionRects.value
+                        ) is com.aiautoclicker.automation.TrackResult.Found
+                    } finally {
+                        cap.bitmap.recycle()
+                    }
+                    if (found) {
+                        com.aiautoclicker.AiAutoClickerApp.instance.coordinator.recordEvent(
+                            source = "Macro",
+                            actionName = action.label,
+                            detectionResult = "Matched '$query'",
+                            status = com.aiautoclicker.automation.EventStatus.SUCCESS,
+                            finalResult = "Condition met"
+                        )
+                        return true
+                    }
+                    delay(450L)
+                }
+                com.aiautoclicker.AiAutoClickerApp.instance.coordinator.recordEvent(
+                    source = "Macro",
+                    actionName = action.label,
+                    detectionResult = "Timed out waiting for '$query'",
+                    status = com.aiautoclicker.automation.EventStatus.FAILED,
+                    finalResult = "Timeout"
+                )
+                return false
+            }
+
+            override suspend fun executeWaitImage(action: MacroAction): Boolean {
+                val refKey = action.templateRefId.orEmpty()
+                val ref = RuntimeState.skipReferences.value.firstOrNull { it.id == refKey || it.name.equals(refKey, ignoreCase = true) }
+                    ?: return false
+                val tpl = loadReferenceFrame(ref) ?: return false
+                val deadline = System.currentTimeMillis() + action.timeoutMs.coerceIn(2_000L, 120_000L)
+                while (RuntimeState.canExecuteTap(generation) && System.currentTimeMillis() < deadline) {
+                    val capSvc = ScreenCaptureService.instance
+                    if (capSvc == null) {
+                        delay(400L)
+                        continue
+                    }
+                    val cap = capSvc.captureFrameInfo(hideOverlaysTemporarily = false)
+                    if (cap == null) {
+                        delay(350L)
+                        continue
+                    }
+                    val found = try {
+                        val m = TemplateMatcher.match(
+                            screen = bitmapToPixelFrame(cap.bitmap),
+                            template = tpl,
+                            threshold = action.confidenceThreshold.coerceIn(0.55f, 0.99f)
+                        )
+                        m.matched
+                    } finally {
+                        cap.bitmap.recycle()
+                    }
+                    if (found) {
+                        com.aiautoclicker.AiAutoClickerApp.instance.coordinator.recordEvent(
+                            source = "Macro",
+                            actionName = action.label,
+                            detectionResult = "Matched image '${ref.name}'",
+                            status = com.aiautoclicker.automation.EventStatus.SUCCESS,
+                            finalResult = "Condition met"
+                        )
+                        return true
+                    }
+                    delay(500L)
+                }
+                return false
+            }
+
+            override fun onStepStatus(actionId: String, status: String) {
+                RuntimeState.updateMacroStepStatus(actionId, status)
+            }
+
             override fun onProgress(
                 macroName: String,
                 actionIndex: Int,
@@ -723,6 +869,7 @@ class AutomationEngine(
             }
         }
 
+        RuntimeState.clearMacroStepStatuses()
         val exitReason = macroRunner.run(macro, hooks, resumeIfPaused = resume)
         when (exitReason) {
             MacroExitReason.COMPLETED -> {

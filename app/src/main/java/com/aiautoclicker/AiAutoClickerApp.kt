@@ -16,6 +16,9 @@ class AiAutoClickerApp : Application() {
     lateinit var automationEngine: AutomationEngine
         private set
 
+    lateinit var coordinator: com.aiautoclicker.automation.AutomationCoordinator
+        private set
+
     lateinit var aiKeyStore: AiKeyStore
         private set
 
@@ -36,6 +39,9 @@ class AiAutoClickerApp : Application() {
         RuntimeState.setTargetAreas(repository.loadTargetAreas())
         RuntimeState.setMacros(repository.loadMacros())
         RuntimeState.setSkipReferences(repository.loadSkipReferences())
+        RuntimeState.setTrackedTargets(repository.loadTrackedTargets())
+        RuntimeState.setAutomationRules(repository.loadAutomationRules())
+        RuntimeState.setAutomationHistory(repository.loadHistory())
         RuntimeState.setOverlayMenuVisible(false)
         aiKeyStore.getCallsToday()
         RuntimeState.setAiStatusSummary(
@@ -47,6 +53,7 @@ class AiAutoClickerApp : Application() {
         )
 
         automationEngine = AutomationEngine(this, repository)
+        coordinator = com.aiautoclicker.automation.AutomationCoordinator(this, repository, automationEngine.ocrEngine)
         if (loadedSettings.runMode == AppRunMode.SKIPPER_ONLY && loadedSettings.autoSkipEnabled) {
             automationEngine.startAutoSkipIfEnabled()
         }

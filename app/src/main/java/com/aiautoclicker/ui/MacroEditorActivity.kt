@@ -38,11 +38,63 @@ class MacroEditorActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMacroEditorBinding
     private var selectedMacroId: String? = null
 
+    private val exportMacroLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        val macro = currentMacro() ?: return@registerForActivityResult
+        runCatching {
+            val json = com.aiautoclicker.automation.MacroFormatCodec.exportToJson(macro)
+            contentResolver.openOutputStream(uri)?.use { it.write(json.toByteArray(Charsets.UTF_8)) }
+        }.onSuccess {
+            Toast.makeText(this, "Exported '${macro.name}'", Toast.LENGTH_SHORT).show()
+        }.onFailure {
+            Toast.makeText(this, "Export failed: ${it.message}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private val importMacroLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        val raw = runCatching {
+            contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+        }.getOrDefault("")
+        val parsed = com.aiautoclicker.automation.MacroFormatCodec.importFromJson(raw)
+        parsed.onSuccess { imported ->
+            val repo = AiAutoClickerApp.instance.repository
+            RuntimeState.setMacros(repo.upsertMacro(imported))
+            selectedMacroId = imported.id
+            renderAll()
+            Toast.makeText(this, "Imported '${imported.name}' (${imported.actions.size} steps)", Toast.LENGTH_SHORT).show()
+        }.onFailure { err ->
+            Toast.makeText(this, "Invalid macro file: ${err.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityMacroEditorBinding.inflate(layoutInflater)
         setContentView(binding.root)
         applySystemBarInsets(binding.root)
+
+        val repo = AiAutoClickerApp.instance.repository
+        binding.swAdvancedMacro.isChecked = repo.loadSettings().advancedMacroEnabled
+        binding.swAdvancedMacro.setOnCheckedChangeListener { _, checked ->
+            RuntimeState.setSettings(repo.updateSettings { it.copy(advancedMacroEnabled = checked) })
+        }
+        binding.btnImportMacro.setOnClickListener {
+            importMacroLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+        }
+        binding.btnExportMacro.setOnClickListener {
+            val macro = currentMacro()
+            if (macro == null) {
+                Toast.makeText(this, "Create a macro first", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            val safeName = macro.name.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "macro" }
+            exportMacroLauncher.launch("${safeName}.clicxy.json")
+        }
 
         binding.btnBack.setOnClickListener { finish() }
         binding.btnAiCreateMacro.setOnClickListener { showAiCreateMacroDialog() }
@@ -74,6 +126,11 @@ class MacroEditorActivity : AppCompatActivity() {
                 updateMarkersButtonUi(visible)
             }
         }
+        lifecycleScope.launch {
+            RuntimeState.macroStepStatuses.collectLatest {
+                renderAll()
+            }
+        }
 
         binding.rgRepeatMode.setOnCheckedChangeListener { _, checkedId ->
             binding.layoutRepeatCount.visibility = if (checkedId == R.id.rbCount) View.VISIBLE else View.GONE
@@ -84,7 +141,6 @@ class MacroEditorActivity : AppCompatActivity() {
             Toast.makeText(this, "Repeat settings saved", Toast.LENGTH_SHORT).show()
         }
 
-        val repo = AiAutoClickerApp.instance.repository
         val existingMacros = repo.loadMacros()
         selectedMacroId = repo.loadSettings().activeMacroId
             ?.takeIf { id -> existingMacros.any { it.id == id } }
@@ -233,9 +289,10 @@ class MacroEditorActivity : AppCompatActivity() {
                 }
                 setOnClickListener { showActionDialog(existing = action) }
             }
+            val stepStatus = RuntimeState.macroStepStatuses.value[action.id]
             val title = TextView(this).apply {
-                text = "${index + 1}. ${action.label}"
-                setTextColor(Color.parseColor(if (action.enabled) "#F8F5EC" else "#64748B"))
+                text = "${index + 1}. ${action.label}" + (if (!stepStatus.isNullOrBlank()) "  [$stepStatus]" else "")
+                setTextColor(Color.parseColor(if (action.enabled) "#F0F9FF" else "#5A7B96"))
                 textSize = 12.5f
             }
             val detail = when (action.type) {
@@ -245,8 +302,30 @@ class MacroEditorActivity : AppCompatActivity() {
                     "Tap ($px, $py) • pre ${action.delayBeforeMs}ms • post ${action.delayAfterMs}ms"
                 }
 
+                MacroActionType.LONG_PRESS -> {
+                    val px = (action.normX * metrics.width).roundToInt()
+                    val py = (action.normY * metrics.height).roundToInt()
+                    "Long Press ($px, $py) • ${action.durationMs}ms"
+                }
+
+                MacroActionType.SWIPE -> {
+                    val x1 = (action.normX * metrics.width).roundToInt()
+                    val y1 = (action.normY * metrics.height).roundToInt()
+                    val x2 = (action.endNormX * metrics.width).roundToInt()
+                    val y2 = (action.endNormY * metrics.height).roundToInt()
+                    "Swipe ($x1,$y1)→($x2,$y2) • ${action.durationMs}ms"
+                }
+
                 MacroActionType.OCR_MATCH -> {
                     "OCR '${action.fixedText.orEmpty().ifBlank { "area text" }}' • pre ${action.delayBeforeMs}ms • post ${action.delayAfterMs}ms"
+                }
+
+                MacroActionType.WAIT_TEXT -> {
+                    "Wait Text '${action.fixedText.orEmpty()}' (${action.matchModeName}) • timeout ${action.timeoutMs / 1000}s"
+                }
+
+                MacroActionType.WAIT_IMAGE -> {
+                    "Wait Image '${action.templateRefId.orEmpty()}' • timeout ${action.timeoutMs / 1000}s"
                 }
 
                 MacroActionType.DELAY -> {
@@ -259,18 +338,34 @@ class MacroEditorActivity : AppCompatActivity() {
             }
             val sub = TextView(this).apply {
                 text = detail
-                setTextColor(Color.parseColor("#94A3B8"))
+                setTextColor(Color.parseColor("#9FC5E0"))
                 textSize = 10.5f
             }
             col.addView(title)
             col.addView(sub)
             card.addView(col)
 
+            val btnDup = ImageButton(this).apply {
+                setImageResource(R.drawable.ic_copy)
+                setColorFilter(Color.parseColor("#7DD3FC"))
+                background = null
+                val s = DisplayHelper.dpToPx(context, 26f)
+                layoutParams = LinearLayout.LayoutParams(s, s)
+                contentDescription = "Duplicate step"
+                setOnClickListener {
+                    val copy = action.copy(id = java.util.UUID.randomUUID().toString(), label = "${action.label} (Copy)")
+                    mutateActions { list ->
+                        val m = list.toMutableList()
+                        m.add((index + 1).coerceAtMost(m.size), copy)
+                        m
+                    }
+                }
+            }
             val btnUp = ImageButton(this).apply {
                 setImageResource(R.drawable.ic_arrow_up)
                 setColorFilter(Color.parseColor("#94A3B8"))
                 background = null
-                val s = DisplayHelper.dpToPx(context, 28f)
+                val s = DisplayHelper.dpToPx(context, 26f)
                 layoutParams = LinearLayout.LayoutParams(s, s)
                 isEnabled = index > 0
                 alpha = if (index > 0) 1f else 0.3f
@@ -280,7 +375,7 @@ class MacroEditorActivity : AppCompatActivity() {
                 setImageResource(R.drawable.ic_arrow_down)
                 setColorFilter(Color.parseColor("#94A3B8"))
                 background = null
-                val s = DisplayHelper.dpToPx(context, 28f)
+                val s = DisplayHelper.dpToPx(context, 26f)
                 layoutParams = LinearLayout.LayoutParams(s, s)
                 isEnabled = index < macro.actions.lastIndex
                 alpha = if (index < macro.actions.lastIndex) 1f else 0.3f
@@ -288,14 +383,15 @@ class MacroEditorActivity : AppCompatActivity() {
             }
             val btnDel = ImageButton(this).apply {
                 setImageResource(R.drawable.ic_delete)
-                setColorFilter(Color.parseColor("#EF4444"))
+                setColorFilter(Color.parseColor("#FB7185"))
                 background = null
-                val s = DisplayHelper.dpToPx(context, 28f)
+                val s = DisplayHelper.dpToPx(context, 26f)
                 layoutParams = LinearLayout.LayoutParams(s, s)
                 setOnClickListener {
                     mutateActions { list -> list.filterNot { it.id == action.id } }
                 }
             }
+            card.addView(btnDup)
             card.addView(btnUp)
             card.addView(btnDown)
             card.addView(btnDel)
@@ -445,15 +541,60 @@ class MacroEditorActivity : AppCompatActivity() {
             addView(etX, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             addView(etY, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         }
-        root.addView(makeLabel("Tap coordinates X / Y (px):"))
+        root.addView(makeLabel("Start / tap coordinates X / Y (px):"))
         root.addView(coordRow)
 
+        val etEndX = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            hint = "End X"
+            setText(((existing?.endNormX ?: 0.5f) * metrics.width).roundToInt().toString())
+        }
+        val etEndY = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            hint = "End Y"
+            setText(((existing?.endNormY ?: 0.25f) * metrics.height).roundToInt().toString())
+        }
+        val endCoordRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(etEndX, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(etEndY, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        root.addView(makeLabel("Swipe end coordinates X2 / Y2 (px):"))
+        root.addView(endCoordRow)
+
         val etText = EditText(this).apply {
-            hint = "OCR text (optional if area chosen)"
+            hint = "OCR / Wait text (optional if area chosen)"
             setText(existing?.fixedText.orEmpty())
         }
-        root.addView(makeLabel("OCR target text:"))
+        root.addView(makeLabel("OCR / Wait target text:"))
         root.addView(etText)
+
+        val matchModes = com.aiautoclicker.automation.TextMatchMode.entries
+        val spMatchMode = Spinner(this).apply {
+            adapter = ArrayAdapter(
+                this@MacroEditorActivity,
+                android.R.layout.simple_spinner_dropdown_item,
+                matchModes.map { it.label }
+            )
+            val pre = matchModes.indexOfFirst { it.name == existing?.matchModeName }
+            setSelection(if (pre >= 0) pre else 1)
+        }
+        root.addView(makeLabel("Text match mode:"))
+        root.addView(spMatchMode)
+
+        val refs = AiAutoClickerApp.instance.repository.loadSkipReferences()
+        val refLabels = listOf("None") + refs.map { it.name }
+        val refSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(
+                this@MacroEditorActivity,
+                android.R.layout.simple_spinner_dropdown_item,
+                refLabels
+            )
+            val preIdx = refs.indexOfFirst { it.id == existing?.templateRefId || it.name.equals(existing?.templateRefId, true) }
+            setSelection(if (preIdx >= 0) preIdx + 1 else 0)
+        }
+        root.addView(makeLabel("Image reference (for WAIT IMAGE):"))
+        root.addView(refSpinner)
 
         val areas = AiAutoClickerApp.instance.repository.loadTargetAreas()
         val areaLabels = listOf("None") + areas.map { it.name }
@@ -469,11 +610,18 @@ class MacroEditorActivity : AppCompatActivity() {
         root.addView(makeLabel("Or read text from saved area:"))
         root.addView(areaSpinner)
 
+        val etTimeout = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setText((existing?.timeoutMs ?: 15_000L).toString())
+        }
+        root.addView(makeLabel("Condition timeout (ms):"))
+        root.addView(etTimeout)
+
         val etDuration = EditText(this).apply {
             inputType = InputType.TYPE_CLASS_NUMBER
             setText((existing?.durationMs ?: 500L).toString())
         }
-        root.addView(makeLabel("Delay duration (ms):"))
+        root.addView(makeLabel("Delay / Long Press / Swipe duration (ms):"))
         root.addView(etDuration)
 
         val etRepeatCnt = EditText(this).apply {
@@ -517,11 +665,19 @@ class MacroEditorActivity : AppCompatActivity() {
                 val chosenType = types[typeSpinner.selectedItemPosition]
                 val areaIdx = areaSpinner.selectedItemPosition - 1
                 val areaId = if (areaIdx in areas.indices) areas[areaIdx].id else null
+                val refIdx = refSpinner.selectedItemPosition - 1
+                val refId = if (refIdx in refs.indices) refs[refIdx].id else existing?.templateRefId
                 val xPx = etX.text.toString().toFloatOrNull() ?: (metrics.width / 2f)
                 val yPx = etY.text.toString().toFloatOrNull() ?: (metrics.height / 2f)
+                val x2Px = etEndX.text.toString().toFloatOrNull() ?: (metrics.width / 2f)
+                val y2Px = etEndY.text.toString().toFloatOrNull() ?: (metrics.height * 0.25f)
                 val defaultLabel = when (chosenType) {
                     MacroActionType.FIXED_TAP -> "Tap (${xPx.roundToInt()}, ${yPx.roundToInt()})"
+                    MacroActionType.LONG_PRESS -> "Long Press (${xPx.roundToInt()}, ${yPx.roundToInt()})"
+                    MacroActionType.SWIPE -> "Swipe"
                     MacroActionType.OCR_MATCH -> "OCR Match"
+                    MacroActionType.WAIT_TEXT -> "Wait Text"
+                    MacroActionType.WAIT_IMAGE -> "Wait Image"
                     MacroActionType.DELAY -> "Delay ${etDuration.text}ms"
                     MacroActionType.REPEAT -> "Repeat ${etRepeatCnt.text}×"
                 }
@@ -530,14 +686,24 @@ class MacroEditorActivity : AppCompatActivity() {
                     label = etLabel.text.toString().trim().ifBlank { defaultLabel },
                     normX = (xPx / metrics.width.coerceAtLeast(1)).coerceIn(0f, 1f),
                     normY = (yPx / metrics.height.coerceAtLeast(1)).coerceIn(0f, 1f),
+                    endNormX = (x2Px / metrics.width.coerceAtLeast(1)).coerceIn(0f, 1f),
+                    endNormY = (y2Px / metrics.height.coerceAtLeast(1)).coerceIn(0f, 1f),
                     fixedText = etText.text.toString().trim().ifBlank { null },
                     targetAreaId = areaId,
+                    templateRefId = refId,
+                    matchModeName = matchModes[spMatchMode.selectedItemPosition].name,
+                    timeoutMs = etTimeout.text.toString().toLongOrNull()?.coerceIn(1_000L, 120_000L) ?: 15_000L,
                     durationMs = etDuration.text.toString().toLongOrNull()?.coerceAtLeast(0L) ?: 500L,
                     repeatCount = etRepeatCnt.text.toString().toIntOrNull()?.coerceAtLeast(1) ?: 2,
                     repeatFromIndex = ((etRepeatFrom.text.toString().toIntOrNull() ?: 1) - 1).coerceAtLeast(0),
                     delayBeforeMs = etPre.text.toString().toLongOrNull()?.coerceAtLeast(0L) ?: 0L,
                     delayAfterMs = etPost.text.toString().toLongOrNull()?.coerceAtLeast(0L) ?: 0L
                 )
+                val err = com.aiautoclicker.automation.MacroFormatCodec.validateStep(action)
+                if (err != null) {
+                    Toast.makeText(this, err, Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
                 mutateActions { list ->
                     if (existing == null) list + action
                     else list.map { if (it.id == existing.id) action else it }
