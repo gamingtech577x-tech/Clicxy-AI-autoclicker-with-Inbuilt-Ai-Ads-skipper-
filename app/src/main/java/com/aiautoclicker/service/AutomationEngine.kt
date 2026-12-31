@@ -303,7 +303,7 @@ class AutomationEngine(
                         statusMessage = "Waiting for Auto Skip to dismiss ad..."
                     )
                 }
-                delay(350L)
+                delay(180L)
                 continue
             }
             val enabledAreas = RuntimeState.targetAreas.value.filter { it.enabled }
@@ -510,7 +510,7 @@ class AutomationEngine(
                 }
 
                 RuntimeState.setHighlights(highlights)
-                delay(settings.ocrScanIntervalMs.coerceAtLeast(if (tappedAny) 400L else 300L))
+                delay(settings.ocrScanIntervalMs.coerceAtLeast(if (tappedAny) 220L else 180L))
             } finally {
                 cap.bitmap.recycle()
             }
@@ -553,7 +553,7 @@ class AutomationEngine(
                             statusMessage = "Waiting for Auto Skip to dismiss ad..."
                         )
                     }
-                    delay(300L)
+                    delay(150L)
                 }
                 val metrics = DisplayHelper.getMetrics(context)
                 val x = (action.normX.coerceIn(0f, 1f) * metrics.width).roundToInt()
@@ -587,7 +587,7 @@ class AutomationEngine(
                             statusMessage = "Waiting for Auto Skip to dismiss ad..."
                         )
                     }
-                    delay(300L)
+                    delay(150L)
                 }
                 val s = RuntimeState.settings.value
                 val captureSvc = ScreenCaptureService.instance ?: return false
@@ -1317,7 +1317,7 @@ class AutomationEngine(
         while (RuntimeState.canExecuteTap(generation) && scope.isActive) {
             val s = RuntimeState.settings.value
             if (s.runMode == com.aiautoclicker.core.AppRunMode.BOTH_AUTO && RuntimeState.adDetectedActive.value) {
-                delay(280L)
+                delay(150L)
                 continue
             }
             if (!s.aiEnabled || !keyStore.hasApiKey()) {
@@ -1364,18 +1364,18 @@ class AutomationEngine(
             }
             val cap = captureSvc.captureFrameInfo(hideOverlaysTemporarily = false)
             if (cap == null) {
-                delay(350L)
+                delay(250L)
                 continue
             }
             try {
                 if (isProtectedOrBlankFrame(cap.bitmap)) {
-                    delay(450L)
+                    delay(350L)
                     continue
                 }
                 val sig = computeSmallSignature(cap.bitmap)
                 val sameScreen = lastAiSig?.let { signatureDiff(sig, it) < 3.0f } == true
                 if (sameScreen) {
-                    delay(220L)
+                    delay(140L)
                     continue
                 }
 
@@ -1423,7 +1423,7 @@ class AutomationEngine(
                                 )
                             }
                         }
-                        delay(280L)
+                        delay(160L)
                         continue
                     } else {
                         cachedMissCount++
@@ -1437,7 +1437,7 @@ class AutomationEngine(
                 val gate = limiter.canCall(wallNow, s.aiMinCooldownSec, keyStore.getCallsToday(), s.aiDailyCallLimit)
                 if (gate != null) {
                     RuntimeState.setAiStatusSummary("AI waiting: $gate")
-                    delay(if (gate == "Cooldown") 200L else 1200L)
+                    delay(if (gate == "Cooldown") 120L else 1200L)
                     continue
                 }
 
@@ -1546,7 +1546,7 @@ class AutomationEngine(
                     }
                 }
                 // Short settle so the next screen transition is acted upon immediately!
-                delay(280L)
+                delay(160L)
             } finally {
                 cap.bitmap.recycle()
             }

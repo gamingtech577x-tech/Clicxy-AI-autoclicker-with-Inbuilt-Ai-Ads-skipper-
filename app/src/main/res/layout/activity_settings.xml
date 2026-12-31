@@ -351,25 +351,6 @@
                         android:layout_height="wrap_content" />
                 </LinearLayout>
 
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:layout_marginBottom="8dp">
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="Gemini Live Ad Watcher (AI watches screen, reads timers, waits &amp; taps Skip/X — disables pixel guessing)"
-                        android:textColor="@color/gold_bright"
-                        android:textSize="11.5sp" />
-                    <com.google.android.material.materialswitch.MaterialSwitch
-                        android:id="@+id/swAiLiveWatchAds"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content" />
-                </LinearLayout>
-
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"

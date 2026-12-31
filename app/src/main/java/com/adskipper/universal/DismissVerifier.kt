@@ -3,12 +3,9 @@ package com.adskipper.universal
 import android.graphics.Rect
 
 /**
- * Classifies and verifies visual X/Skip icon candidates with strict anti-misclick guards:
- * - On screen, plausible icon size, not in system bars
- * - Does not overlap text (<=22%) or forbidden controls (<=15%)
- * - Never accepted while a countdown timer is running
- * - Strictly requires strong ad context (>=0.62f) for corner X shapes so tiny banners never trigger fake clicks
- * - Instant 1-frame pass ONLY for high-confidence circular corner X icons during a confirmed fullscreen SDK ad
+ * Classifies and verifies visual X candidates. A visual X is only handed to the decision layer when it:
+ * is on screen, has a plausible size, does not sit on text or an Install/Open/Buy/Download control, belongs to a
+ * screen that really looks like an ad, and has been seen in two consecutive fresh frames.
  */
 object DismissVerifier {
     enum class Kind { PANEL_X, AD_X, UNRELATED }
@@ -51,8 +48,7 @@ object DismissVerifier {
         textRects: List<Rect>,
         sw: Int,
         sh: Int,
-        countdownActive: Boolean = false,
-        strongFsActivity: Boolean = false
+        countdownActive: Boolean = false
     ): List<Candidate> {
         val density = App.instance.resources.displayMetrics.density
         if (fresh) {
@@ -60,24 +56,25 @@ object DismissVerifier {
             for (c in raw) next[key(c.rect)] = minOf(5, prevCount(seen, c.rect) + 1)
             val before = seen
             seen = next
-            return evaluate(raw, before, true, adScore, app, zones, textRects, sw, sh, density, countdownActive, strongFsActivity)
+            return evaluate(raw, before, true, adScore, app, zones, textRects, sw, sh, density, countdownActive)
         }
-        return evaluate(raw, seen, false, adScore, app, zones, textRects, sw, sh, density, countdownActive, strongFsActivity)
+        return evaluate(raw, seen, false, adScore, app, zones, textRects, sw, sh, density, countdownActive)
     }
 
-    private fun isCornerOrTopBar(r: Rect, sw: Int, sh: Int): Boolean {
+    private fun isCornerOrEdge(r: Rect, sw: Int, sh: Int): Boolean {
         if (sw <= 0 || sh <= 0) return false
         val fx = r.centerX().toFloat() / sw
         val fy = r.centerY().toFloat() / sh
-        val topCorner = fy <= 0.24f && (fx <= 0.24f || fx >= 0.76f)
-        val topBar = fy <= 0.12f && (fx <= 0.28f || fx >= 0.72f)
-        return topCorner || topBar
+        val topHalfCorner = fy <= 0.28f && (fx <= 0.28f || fx >= 0.72f)
+        val topBar = fy <= 0.14f
+        val sideEdge = fy <= 0.45f && (fx <= 0.16f || fx >= 0.84f)
+        return topHalfCorner || topBar || sideEdge
     }
 
     private fun evaluate(
         raw: List<Candidate>, counts: Map<String, Int>, fresh: Boolean, adScore: Float,
         app: AppInstallDetector.Result?, zones: List<Rect>, textRects: List<Rect>, sw: Int, sh: Int, density: Float,
-        countdownActive: Boolean, strongFsActivity: Boolean
+        countdownActive: Boolean
     ): List<Candidate> {
         val out = ArrayList<Candidate>()
         val log = ArrayList<String>()
@@ -93,19 +90,20 @@ object DismissVerifier {
             val nbH = barHeight("navigation_bar_height")
             if (r.bottom <= sbH || (nbH > 0 && r.top >= sh - nbH)) { quiet++; continue }
             val dp = r.width() / density
-            if (dp < 10f || dp > 52f) { quiet++; continue }
-            if (r.height() > r.width() * 1.5f || r.width() > r.height() * 1.5f) { quiet++; continue }
-            val z = zones.firstOrNull { it.contains(r.centerX(), r.centerY()) || overlapFraction(r, it) >= 0.15f }
+            if (dp < 9f || dp > 52f) { quiet++; continue }
+            if (r.height() > r.width() * 1.6f || r.width() > r.height() * 1.6f) { quiet++; continue }
+            val z = zones.firstOrNull { it.contains(r.centerX(), r.centerY()) || overlapFraction(r, it) >= 0.25f }
             if (z != null) { log.add(head); log.add("  rejected: overlaps forbidden control ${z.flattenToString()}"); continue }
-            val t = textRects.firstOrNull { overlapFraction(r, it) >= 0.22f }
+            val t = textRects.firstOrNull { overlapFraction(r, it) >= 0.35f }
             if (t != null) { quiet++; continue }
             val panel = app?.panel
             val fx = if (sw > 0) r.centerX().toFloat() / sw else 0.5f
             val fy = if (sh > 0) r.centerY().toFloat() / sh else 0.5f
             val nearSheetHeaderX = panel != null && fy in 0.14f..0.58f && (fx <= 0.24f || fx >= 0.76f)
             val kind = when {
+                adScore < 0.40f -> Kind.UNRELATED
                 (panel != null && panel.contains(r.centerX(), r.centerY())) || nearSheetHeaderX -> Kind.PANEL_X
-                adScore >= 0.72f && isCornerOrTopBar(r, sw, sh) -> Kind.AD_X
+                isCornerOrEdge(r, sw, sh) -> Kind.AD_X
                 else -> Kind.UNRELATED
             }
             if (kind == Kind.UNRELATED) {
@@ -115,14 +113,10 @@ object DismissVerifier {
             val n = prevCount(counts, r)
             val seenTimes = if (fresh) n + 1 else maxOf(1, n)
             log.add(head)
-            // ALWAYS require 2 consecutive fresh frames for pixel-only shapes so transient video/game graphics never misclick!
-            if (seenTimes < 2) {
-                log.add("  classified: ${kind.name}, waiting: seen once, needs 2 consecutive frames")
-                continue
-            }
+            if (seenTimes < 2) { log.add("  classified: ${kind.name}, waiting: seen once, needs 2 consecutive frames"); continue }
             val isSkip = c.label.startsWith("Skip")
             val label = if (isSkip) "Skip icon (ad)" else if (kind == Kind.PANEL_X) "X icon (app-install panel)" else "X icon (ad)"
-            val s = c.score * (if (kind == Kind.PANEL_X) 1.0f else 0.94f)
+            val s = c.score * (if (kind == Kind.PANEL_X) 1.0f else 0.95f)
             log.add("  classified: ${kind.name}, VERIFIED conf=${"%.2f".format(s)}")
             out.add(Candidate(Source.VISUAL, label, Rect(r), s, note = c.note + " kind=${kind.name}"))
         }
@@ -130,7 +124,7 @@ object DismissVerifier {
             log.add("Stage order: closing the app-install panel first, the advertisement's own close/skip control after it")
             out.removeAll { it.note.contains("kind=AD_X") }
         }
-        if (fresh && raw.isNotEmpty()) log.add("Visual scan: ${raw.size} shape(s), $quiet silently rejected, ${out.size} verified (ad=${"%.2f".format(adScore)})")
+        if (fresh && raw.isNotEmpty()) log.add("Visual scan: ${raw.size} shape(s), $quiet silently rejected (off-screen/system bar/size/on text/no ad context), ${out.size} verified (ad context ${"%.2f".format(adScore)})")
         if (fresh && log.isNotEmpty()) {
             val joined = log.joinToString("\n")
             if (joined != lastLog) {

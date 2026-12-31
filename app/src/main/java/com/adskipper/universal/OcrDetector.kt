@@ -63,10 +63,7 @@ object OcrDetector {
                 }
                 Labels.Kind.SKIP, Labels.Kind.CLOSE -> {
                     val n = Labels.normalize(l.text)
-                    val s = when {
-                        n.endsWith(" ad") || n.endsWith(" ads") || n.contains("advertisement") || n.endsWith(" video") -> 0.86f
-                        else -> 0.78f
-                    }
+                    val s = if (n.endsWith(" ad") || n.endsWith(" ads") || n.contains("advertisement")) 0.68f else 0.62f
                     cands.add(Candidate(Source.OCR, label, r, s, note = "ocr text"))
                 }
                 Labels.Kind.GLYPH -> {

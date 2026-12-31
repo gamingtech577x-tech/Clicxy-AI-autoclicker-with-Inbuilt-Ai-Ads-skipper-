@@ -31,7 +31,7 @@ class AdAccessibilityService(private val delegate: AccessibilityService) {
         suspendCancellableCoroutine<Boolean> { cont ->
             val path = Path()
             path.moveTo(x.toFloat(), y.toFloat())
-            val stroke = GestureDescription.StrokeDescription(path, 0L, 60L)
+            val stroke = GestureDescription.StrokeDescription(path, 0L, 45L)
             val gesture = GestureDescription.Builder().addStroke(stroke).build()
             val started = delegate.dispatchGesture(gesture, object : AccessibilityService.GestureResultCallback() {
                 override fun onCompleted(gestureDescription: GestureDescription?) {
@@ -69,7 +69,6 @@ class AdAccessibilityService(private val delegate: AccessibilityService) {
         fun onWindowStateChanged(pkg: String, cls: String) {
             lastPkg = pkg
             lastClass = cls
-            Engine.onWindowChanged(pkg, cls)
         }
     }
 }

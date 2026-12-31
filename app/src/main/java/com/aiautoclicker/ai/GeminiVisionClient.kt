@@ -25,34 +25,31 @@ object GeminiVisionClient {
 
     private const val BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models"
     private const val MAX_IMAGE_DIM = 512
-    private const val JPEG_QUALITY = 62
-    private const val CONNECT_TIMEOUT_MS = 4500
-    private const val READ_TIMEOUT_MS = 8500
+    private const val JPEG_QUALITY = 58
+    private const val CONNECT_TIMEOUT_MS = 3500
+    private const val READ_TIMEOUT_MS = 7000
 
     private val AD_JUDGE_PROMPT = """
-        You are an expert Android screen watcher inside an Ad Skipper app.
-        Inspect this screenshot like a sharp human eye.
+        You are an expert Android screen analyst inside an Ad Skipper app.
+        Look at this screenshot carefully like a human.
 
-        FIRST, decide if this screen is a REAL FULL-SCREEN ADVERTISEMENT:
-        - YES: full-screen video ad, interstitial ad, playable ad, full-screen app-install endcard, OR a Google Play inline install bottom-sheet overlay covering an ad.
-        - NO (set is_fullscreen_ad=false, action="none"):
-          * Normal apps, games, quizzes, math/earning apps, "My Offers", "Super Offer", "Reward 11/25"
-          * Small top/bottom banner ads embedded inside a normal app screen
-          * The full standalone Google Play Store app (with Games/Apps/Books/Kids bottom tabs)
-          * Home screen, system dialogs, Settings, payment/UPI/OTP/password screens
+        Decide if this screen is a REAL FULL-SCREEN ADVERTISEMENT (video ad, interstitial ad, playable ad, full-screen app-install endcard, OR a Google Play inline install bottom-sheet overlay popping up over an ad).
+        IMPORTANT — these are NOT full-screen ads:
+        - Normal apps, games, quiz screens, math/earning apps, "My Offers", "Super Offer", "Reward 11/25"
+        - Small top or bottom banner ads embedded inside a normal app screen
+        - The standalone full Google Play Store app (with Games/Apps/Books/Kids tabs)
+        - System dialogs, settings, payment/UPI/OTP screens
 
-        IF it IS a real full-screen ad:
-        1. PLAY STORE OVERLAY RULE: If a Google Play inline install sheet/modal is covering an ad (showing "Google Play", app icon, rating, "Install", and an "×" close button on the sheet header), set is_fullscreen_ad=true, ad_type="play_overlay", countdown_active=false, action="tap", and return the EXACT center of that "×" close button (NEVER Install, Search, or screenshots).
-        2. TIMER / COUNTDOWN RULE: If ANY countdown timer or progress ring is running (examples: "Skip in 5s", "Reward in 12s", "Close in 4", "Ad 0:15", circular timer showing a number like "8", or no dismiss button yet while video plays):
-           - Set countdown_active=true
-           - Set action="wait"
-           - Set wait_seconds to the exact integer seconds remaining (1..60; estimate 4 if a progress bar is moving with no number).
-           - Set x=null, y=null! NEVER tap during a timer.
-        3. READY TO CLOSE RULE: ONLY when a REAL Skip, Close, or "×" button is visibly unlocked right now (in a corner/top header — NEVER a fake X drawn inside ad art, NEVER Install/Download/Open/Play/Claim/Mute/Sound/Info/AdChoices/Search), set countdown_active=false, action="tap", wait_seconds=0, and give its EXACT center coordinates on a 0..1000 normalized grid (x=0 left..1000 right, y=0 top..1000 bottom).
-        4. If it is a real ad with NO timer and NO visible button yet, set action="wait", wait_seconds=3, x=null, y=null.
+        TWO-STAGE PLAY STORE OVERLAY RULE:
+        - If a Google Play inline install sheet/modal is covering an ad (showing "Google Play", app icon, star rating, "Install" button, and an "×" close button on the Google Play header bar), set is_fullscreen_ad=true, ad_type="play_overlay", action="tap", and return the EXACT coordinates of the "×" close button on the Google Play header bar (NEVER tap Install, Search/magnifying-glass, or Play screenshots!).
+
+        Otherwise, if it IS a real full-screen ad:
+        - Set countdown_active=true if a timer/countdown is still running and Skip/Close is NOT ready yet (e.g. "Skip in 4s", "Reward in 10s", circular progress timer).
+        - If a REAL Skip, Close, or X dismiss button IS visibly ready right now (NOT a fake X drawn inside an ad creative, NOT Install/Download/Play/Open/Search), set action="tap" and give its EXACT center coordinates on a 0..1000 normalized grid (x=0 left..1000 right, y=0 top..1000 bottom).
+        - Otherwise set action="wait" (if countdown/video still playing) or "none".
 
         Respond with ONLY compact JSON:
-        {"is_fullscreen_ad":true|false,"confidence":0.0-1.0,"countdown_active":true|false,"wait_seconds":0,"ad_type":"video|interstitial|playable|app_install|play_overlay|none","action":"tap|wait|none","x":0-1000|null,"y":0-1000|null,"label":"short label","reason":"short 4-10 word explanation"}
+        {"is_fullscreen_ad":true|false,"confidence":0.0-1.0,"countdown_active":true|false,"ad_type":"video|interstitial|playable|app_install|play_overlay|none","action":"tap|wait|none","x":0-1000|null,"y":0-1000|null,"label":"short label","reason":"short 4-10 word explanation"}
     """.trimIndent()
 
     suspend fun analyzeAdScreen(
@@ -206,7 +203,9 @@ object GeminiVisionClient {
                 connectTimeout = CONNECT_TIMEOUT_MS
                 readTimeout = READ_TIMEOUT_MS
                 doOutput = true
+                useCaches = false
                 setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                setRequestProperty("Connection", "keep-alive")
                 setRequestProperty("x-goog-api-key", key)
             }
 
@@ -240,7 +239,7 @@ object GeminiVisionClient {
                 ?.optJSONArray("parts")
                 ?: return AiCallResult.Error("No text parts in AI response")
 
-            val textBuilder = StringBuilder()
+            val textBuilder = StringBuilder(512)
             for (i in 0 until contentParts.length()) {
                 val t = contentParts.getJSONObject(i).optString("text", "")
                 if (t.isNotEmpty()) textBuilder.append(t)
@@ -273,7 +272,7 @@ object GeminiVisionClient {
                 src
             }
             try {
-                val out = ByteArrayOutputStream()
+                val out = ByteArrayOutputStream(24 * 1024)
                 scaled.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
                 Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
             } finally {

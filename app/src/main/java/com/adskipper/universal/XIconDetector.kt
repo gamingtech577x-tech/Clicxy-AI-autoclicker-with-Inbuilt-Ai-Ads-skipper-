@@ -23,9 +23,8 @@ object XIconDetector {
 
     private class Hit(val x: Int, val y: Int, val s: Int, val score: Float, val pol: Int, val circle: Boolean, val iso: Float)
 
-    fun analyze(frame: Frame, menu: Rect?, sw: Int, sh: Int): List<Candidate> {
-        val src = frame.bitmap
-        if (src.width < 80 || src.height < 80 || sw <= 0 || sh <= 0) return emptyList()
+    fun buildGray480(src: Bitmap): Pair<IntArray, Int>? {
+        if (src.width < 80 || src.height < 80) return null
         val h = max(80, (src.height.toFloat() * W / src.width).roundToInt())
         val small = Bitmap.createScaledBitmap(src, W, h, true)
         val px = IntArray(W * h)
@@ -36,25 +35,29 @@ object XIconDetector {
             val c = px[i]
             g[i] = ((((c shr 16) and 0xFF) * 299) + (((c shr 8) and 0xFF) * 587) + ((c and 0xFF) * 114)) / 1000
         }
+        return g to h
+    }
+
+    fun analyze(
+        frame: Frame,
+        menu: Rect?,
+        sw: Int,
+        sh: Int,
+        precomputed: Pair<IntArray, Int>? = null
+    ): List<Candidate> {
+        if (sw <= 0 || sh <= 0) return emptyList()
+        val (g, h) = precomputed ?: buildGray480(frame.bitmap) ?: return emptyList()
 
         val hits = ArrayList<Hit>()
-        val topBand = (h * 0.26f).toInt()
-        val sheetBottom = (h * 0.58f).toInt()
-        val leftBand = (W * 0.24f).toInt()
-        val rightBand = (W * 0.76f).toInt()
         for (s in sizes) {
             if (s >= h) continue
             val stride = max(2, s / 5)
             var y = 0
-            while (y + s <= h && y <= sheetBottom) {
+            while (y + s <= h) {
                 var x = 0
                 while (x + s <= W) {
-                    val cx = x + s / 2
-                    val inScanBand = y <= topBand || cx <= leftBand || cx >= rightBand
-                    if (inScanBand) {
-                        val hit = evalWindow(g, h, x, y, s)
-                        if (hit != null) hits.add(hit)
-                    }
+                    val hit = evalWindow(g, h, x, y, s)
+                    if (hit != null) hits.add(hit)
                     x += stride
                 }
                 y += stride

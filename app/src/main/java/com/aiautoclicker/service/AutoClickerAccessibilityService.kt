@@ -55,7 +55,6 @@ class AutoClickerAccessibilityService : AccessibilityService() {
         instance = this
         RuntimeState.setAccessibilityConnected(true)
         com.adskipper.universal.AdAccessibilityService.attach(this)
-        AccessibilityKeepAliveService.start(this)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -103,9 +102,9 @@ class AutoClickerAccessibilityService : AccessibilityService() {
                                 if (lastPkg == "com.android.vending" && srcPkg.isNotEmpty()) {
                                     relaunchApp(srcPkg)
                                 }
-                            }, 650L)
+                            }, 450L)
                         }
-                    }, 320L)
+                    }, 220L)
                 }
             }
         }
@@ -138,7 +137,6 @@ class AutoClickerAccessibilityService : AccessibilityService() {
             instance = null
             RuntimeState.setAccessibilityConnected(false)
             com.adskipper.universal.AdAccessibilityService.detach()
-            AccessibilityKeepAliveService.stop(this)
         }
         return super.onUnbind(intent)
     }
@@ -148,7 +146,6 @@ class AutoClickerAccessibilityService : AccessibilityService() {
             instance = null
             RuntimeState.setAccessibilityConnected(false)
             com.adskipper.universal.AdAccessibilityService.detach()
-            AccessibilityKeepAliveService.stop(this)
         }
         super.onDestroy()
     }

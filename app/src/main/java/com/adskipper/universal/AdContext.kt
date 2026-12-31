@@ -8,20 +8,17 @@ object AdContext {
 
     // Full-screen ad activity/SDK signatures (avoid overly generic 'adview' which matches tiny embedded banners!)
     private val fullscreenSdkActivities = listOf(
-        "adactivity", "interstitial", "rewardedad", "rewardedvideo", "fullscreenad",
-        "fullscreenvideo", "ttfullscreenvideo", "ttrewardvideo", "applovinfullscreen",
-        "maxfullscreen", "vungleactivity", "unityads", "unity3d.services.ads",
-        "chartboost", "inmobi.ads", "ironsource.sdk.controller", "facebook.ads.audience",
-        "mbridge.msdk.reward", "mintegral", "pangle", "bytedance.sdk.openadsdk",
-        "digitalturbine", "bidmachine", "moloco", "adcolonyactivity", "fyber", "endcard"
+        "adactivity", "interstitial", "rewardedad", "fullscreenad",
+        "ttfullscreenvideo", "ttrewardvideo", "applovinfullscreen",
+        "vungleactivity", "unityads", "chartboost", "inmobi.ads",
+        "ironsource.sdk.controller", "facebook.ads.audience", "mbridge.msdk.reward"
     )
     private val sdkContainerHints = listOf(
         "com.google.android.gms.ads", "com.applovin", "com.unity3d.ads", "com.unity3d.services",
         "com.facebook.ads", "com.ironsource", "com.vungle", "com.chartboost", "com.mbridge",
         "com.inmobi", "com.bytedance.sdk.openadsdk", "com.mopub", "com.adcolony", "com.fyber",
         "com.startapp", "com.smaato", "com.pubmatic", "com.yandex.mobile.ads", "net.pubnative",
-        "com.tapjoy", "com.digitalturbine", "io.bidmachine", "com.moloco",
-        "adactivity", "interstitial", "rewardedad", "fullscreenad", "admob"
+        "com.tapjoy", "adactivity", "interstitial", "rewardedad", "fullscreenad", "admob"
     )
     private val blockedPackages = listOf(
         "vending", "paisa", "phonepe", "paytm", "bank", "wallet", "settings",
@@ -31,7 +28,7 @@ object AdContext {
     private val blockedText = Regex(
         "\\b(card number|cvv|cvc|upi pin|enter pin|otp|payment method|pay now|place order|confirm payment|complete purchase|billing|password)\\b"
     )
-    private val idAd = Regex("(^|[_:/.])(interstitial\\w*|rewarded_ad\\w*|rewarded_video\\w*|admob_interstitial\\w*|full_?screen_?ad\\w*)([_:/.]|$)")
+    private val idAd = Regex("(^|[_:/.])(interstitial\\w*|rewarded_ad\\w*|admob_interstitial\\w*|full_?screen_?ad\\w*)([_:/.]|$)")
 
     fun hasFullscreenSdkActivity(windowClass: String): Boolean {
         if (windowClass.isEmpty()) return false
@@ -88,7 +85,7 @@ object AdContext {
         val why = ArrayList<String>()
         val isFsActivity = hasFullscreenSdkActivity(windowClass)
         if (isFsActivity || sdkHint) {
-            s += 0.72f
+            s += 0.70f
             why.add(if (isFsActivity) "fullscreen ad activity" else "fullscreen ad container")
         }
 
@@ -96,7 +93,6 @@ object AdContext {
         var sponsored = false
         var cta = false
         var skipLabel = false
-        var rewardGranted = false
         for (raw in texts) {
             val n = Labels.normalize(raw)
             if (n.isEmpty() || n.length > 60) continue
@@ -105,20 +101,17 @@ object AdContext {
                 n.contains("ad choices") || n.contains("why this ad") || n.startsWith("ads by") || n.startsWith("ads served by") ||
                 n.contains("विज्ञापन") || n.contains("anuncio") || n.contains("werbung")
             ) sponsored = true
-            else if (n == "skip ad" || n == "skip ads" || n == "close ad" || n == "close ads" ||
-                n == "close video" || n == "dismiss ad" || n == "skip advertisement"
-            ) skipLabel = true
-            else if (n == "reward granted" || n == "you can now close" || n == "ad finished") rewardGranted = true
+            else if (n == "skip ad" || n == "skip ads" || n == "close ad" || n == "close ads" || n == "skip advertisement") skipLabel = true
             else if (n == "install" || n == "install now" || n == "learn more" || n == "download" || n == "play now" || n == "shop now") cta = true
         }
         // Small embedded banners commonly show "Ad" + "Sponsored"/"AdChoices" inside normal apps.
-        // Keep adLabel + sponsored alone safely below 0.60f so offline mode NEVER falsely pauses Auto Clicker.
-        val hasStrongFs = isFsActivity || sdkHint || skipLabel || countdown || rewardGranted
-        if (adLabel) { s += 0.18f; why.add("'Ad' badge") }
-        if (sponsored) { s += 0.22f; why.add("sponsored/advertisement text") }
-        if (skipLabel) { s += 0.62f; why.add("skip/close ad text") }
-        if (rewardGranted) { s += 0.55f; why.add("reward granted / ad finished") }
-        if (countdown) { s += 0.50f; why.add("ad skip countdown") }
+        // Keep adLabel + sponsored alone below 0.60f so offline mode never falsely pauses Auto Clicker,
+        // and AI mode verifies uncertain screens before acting.
+        val hasStrongFs = isFsActivity || sdkHint || skipLabel || countdown
+        if (adLabel) { s += 0.20f; why.add("'Ad' badge") }
+        if (sponsored) { s += 0.25f; why.add("sponsored/advertisement text") }
+        if (skipLabel) { s += 0.60f; why.add("skip/close ad text") }
+        if (countdown) { s += 0.45f; why.add("ad skip countdown") }
         if (cta && hasStrongFs) {
             s += 0.15f; why.add("install/learn-more button")
         }

@@ -12,8 +12,7 @@ object Labels {
         "passer", "ignorer", "überspringen", "werbung überspringen", "lewati"
     )
     private val close = setOf(
-        "close", "close ad", "close ads", "close video", "close advertisement",
-        "dismiss", "dismiss ad", "dismiss video",
+        "close", "close ad", "close ads", "close advertisement", "dismiss", "dismiss ad",
         "बंद करें", "बंद", "cerrar", "cerrar anuncio", "fermer", "schließen", "fechar", "tutup"
     )
     private val weak = setOf(
@@ -27,8 +26,7 @@ object Labels {
 
     // Strict ad-specific countdowns ONLY — never match generic app text like "Reward 11/25", "10:10" clock, or "3 attempts left"!
     private val countdownSkipClose = Regex("(?<!\\p{L})(skip|close|dismiss|स्किप|बंद)(?!\\p{L})\\D{0,14}\\d+\\s*(s|sec|secs|seconds)?(?!\\p{L})")
-    private val countdownToSkip = Regex("\\b\\d+\\s*(s|sec|secs|seconds)\\s*(to skip|to close|until skip|until close|left)\\b")
-    private val countdownRewardOrEnd = Regex("\\b(reward|get reward|ad ends|video will end|ends|you can skip|you can close|skip after|close after)\\s+in\\s+\\d+\\s*(s|sec|secs|seconds)?\\b")
+    private val countdownToSkip = Regex("\\b\\d+\\s*(s|sec|secs|seconds)\\s*(to skip|to close|until skip|until close)\\b")
     private val countdownAdTimer = Regex("^(?:ad|video ad|advert)\\b\\s*[:•-]?\\s*(\\d{1,2}:\\d{2}|\\d{1,2}\\s*(s|sec|secs|seconds))\\b")
 
     fun normalize(raw: String): String {
@@ -39,11 +37,8 @@ object Labels {
 
     fun isTimerText(raw: String): Boolean {
         val n = normalize(raw)
-        if (n.isEmpty() || n.length > 38) return false
-        return countdownSkipClose.containsMatchIn(n) ||
-            countdownToSkip.containsMatchIn(n) ||
-            countdownRewardOrEnd.containsMatchIn(n) ||
-            countdownAdTimer.containsMatchIn(n)
+        if (n.isEmpty() || n.length > 30) return false
+        return countdownSkipClose.containsMatchIn(n) || countdownToSkip.containsMatchIn(n) || countdownAdTimer.containsMatchIn(n)
     }
 
     fun classify(raw: String): Kind? {

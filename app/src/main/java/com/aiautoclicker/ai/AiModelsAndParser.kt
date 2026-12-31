@@ -15,8 +15,7 @@ data class AiAdVerdict(
     val normX: Float?,  // 0..1 when action == "tap"
     val normY: Float?,  // 0..1 when action == "tap"
     val label: String,
-    val reason: String,
-    val waitSeconds: Int = 0
+    val reason: String
 ) {
     fun toPixelPoint(screenW: Int, screenH: Int): Pair<Int, Int>? {
         val nx = normX ?: return null
@@ -118,21 +117,14 @@ object GeminiResponseParser {
         val isAd = map.bool("is_fullscreen_ad") ?: return null
         val conf = (map.double("confidence") ?: if (isAd) 0.8 else 0.2).toFloat().coerceIn(0f, 1f)
         val countdown = map.bool("countdown_active") ?: false
-        val rawWait = (map.double("wait_seconds")?.roundToInt() ?: 0).coerceIn(0, 60)
         val adType = map.str("ad_type").ifBlank { if (isAd) "ad" else "none" }
         var action = map.str("action").lowercase().ifBlank { "none" }
         val xRaw = map.double("x")
         val yRaw = map.double("y")
         val normX = normalizeCoord(xRaw)
         val normY = normalizeCoord(yRaw)
-        val waitSec = when {
-            !isAd -> 0
-            countdown && rawWait <= 0 -> 4
-            action == "wait" && rawWait <= 0 -> 3
-            else -> rawWait
-        }
         if (!isAd || countdown || normX == null || normY == null || action != "tap") {
-            action = if (isAd && (countdown || action == "wait")) "wait" else "none"
+            action = if (isAd && countdown) "wait" else "none"
         }
         val label = map.str("label").ifBlank { if (action == "tap") "AI Dismiss" else "" }.take(40)
         val reason = map.str("reason").ifBlank {
@@ -147,8 +139,7 @@ object GeminiResponseParser {
             normX = if (action == "tap") normX else null,
             normY = if (action == "tap") normY else null,
             label = label,
-            reason = reason,
-            waitSeconds = if (action == "wait") waitSec else 0
+            reason = reason
         )
     }
 

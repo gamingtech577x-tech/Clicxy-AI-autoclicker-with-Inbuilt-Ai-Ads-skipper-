@@ -22,35 +22,25 @@ object SkipIconDetector {
     private fun at(g: IntArray, h: Int, x: Float, y: Float): Int =
         g[y.roundToInt().coerceIn(0, h - 1) * W + x.roundToInt().coerceIn(0, W - 1)]
 
-    fun analyze(frame: Frame, menu: Rect?, sw: Int, sh: Int): List<Candidate> {
-        val src = frame.bitmap
-        if (src.width < 80 || src.height < 80 || sw <= 0 || sh <= 0) return emptyList()
-        val h = max(80, (src.height.toFloat() * W / src.width).roundToInt())
-        val small = Bitmap.createScaledBitmap(src, W, h, true)
-        val px = IntArray(W * h)
-        small.getPixels(px, 0, W, 0, 0, W, h)
-        if (small !== src) small.recycle()
-        val g = IntArray(W * h)
-        for (i in px.indices) {
-            val c = px[i]
-            g[i] = ((((c shr 16) and 0xFF) * 299) + (((c shr 8) and 0xFF) * 587) + ((c and 0xFF) * 114)) / 1000
-        }
+    fun analyze(
+        frame: Frame,
+        menu: Rect?,
+        sw: Int,
+        sh: Int,
+        precomputed: Pair<IntArray, Int>? = null
+    ): List<Candidate> {
+        if (sw <= 0 || sh <= 0) return emptyList()
+        val (g, h) = precomputed ?: XIconDetector.buildGray480(frame.bitmap) ?: return emptyList()
         val hits = ArrayList<Hit>()
-        val topBand = (h * 0.28f).toInt()
-        val leftBand = (W * 0.26f).toInt()
-        val rightBand = (W * 0.74f).toInt()
         for (s in sizes) {
             if (s >= h) continue
             val stride = max(2, s / 6)
             var y = 0
-            while (y + s <= h && y <= topBand) {
+            while (y + s <= h) {
                 var x = 0
                 while (x + s <= W) {
-                    val cx = x + s / 2
-                    if (cx <= leftBand || cx >= rightBand) {
-                        val sc = evalWindow(g, h, x, y, s)
-                        if (sc > 0f) hits.add(Hit(x, y, s, sc))
-                    }
+                    val sc = evalWindow(g, h, x, y, s)
+                    if (sc > 0f) hits.add(Hit(x, y, s, sc))
                     x += stride
                 }
                 y += stride

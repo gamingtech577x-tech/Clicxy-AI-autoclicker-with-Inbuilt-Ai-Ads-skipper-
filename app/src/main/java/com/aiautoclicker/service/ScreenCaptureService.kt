@@ -66,6 +66,7 @@ class ScreenCaptureService : Service() {
 
     private var displayDensity = 0
     private var lastFrameBitmap: Bitmap? = null
+    private var stagingBitmap: Bitmap? = null
     private var nextFrameSequence = 0L
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -203,19 +204,19 @@ class ScreenCaptureService : Service() {
         val metrics = DisplayHelper.getMetrics(this)
         if (metrics.width != realWidth || metrics.height != realHeight) {
             mainHandler.post { setupVirtualDisplay() }
-            delay(180L)
+            delay(150L)
         }
 
         try {
             if (hideOverlaysTemporarily) {
                 mainHandler.post { RuntimeState.setAllOverlaysTemporarilyHidden(true) }
-                delay(70L)
+                delay(45L)
             }
 
             val currentReader = imageReader ?: return@withLock null
             var img = currentReader.acquireLatestImage()
             if (img == null && lastFrameBitmap == null) {
-                delay(65L)
+                delay(35L)
                 img = currentReader.acquireLatestImage()
             }
 
@@ -224,21 +225,31 @@ class ScreenCaptureService : Service() {
                 try {
                     val plane = img.planes[0]
                     val buffer = plane.buffer
+                    buffer.rewind()
                     val pixelStride = plane.pixelStride
                     val rowStride = plane.rowStride
                     val rowPadding = rowStride - pixelStride * img.width
                     val paddedWidth = img.width + rowPadding / pixelStride
-                    val paddedBitmap = Bitmap.createBitmap(paddedWidth, img.height, Bitmap.Config.ARGB_8888)
-                    paddedBitmap.copyPixelsFromBuffer(buffer)
-                    val fresh = if (paddedWidth == img.width) {
-                        paddedBitmap
+                    if (paddedWidth == img.width) {
+                        val target = lastFrameBitmap?.takeIf {
+                            !it.isRecycled && it.isMutable && it.width == img.width && it.height == img.height
+                        } ?: Bitmap.createBitmap(img.width, img.height, Bitmap.Config.ARGB_8888).also {
+                            lastFrameBitmap?.recycle()
+                            lastFrameBitmap = it
+                        }
+                        target.copyPixelsFromBuffer(buffer)
                     } else {
-                        val cropped = Bitmap.createBitmap(paddedBitmap, 0, 0, img.width, img.height)
-                        paddedBitmap.recycle()
-                        cropped
+                        val stage = stagingBitmap?.takeIf {
+                            !it.isRecycled && it.isMutable && it.width == paddedWidth && it.height == img.height
+                        } ?: Bitmap.createBitmap(paddedWidth, img.height, Bitmap.Config.ARGB_8888).also {
+                            stagingBitmap?.recycle()
+                            stagingBitmap = it
+                        }
+                        stage.copyPixelsFromBuffer(buffer)
+                        val cropped = Bitmap.createBitmap(stage, 0, 0, img.width, img.height)
+                        lastFrameBitmap?.recycle()
+                        lastFrameBitmap = cropped
                     }
-                    lastFrameBitmap?.recycle()
-                    lastFrameBitmap = fresh
                     isNew = true
                 } finally {
                     img.close()
@@ -269,6 +280,8 @@ class ScreenCaptureService : Service() {
     private fun clearCachedFrame() {
         runCatching { lastFrameBitmap?.recycle() }
         lastFrameBitmap = null
+        runCatching { stagingBitmap?.recycle() }
+        stagingBitmap = null
     }
 
     private fun stopProjectionOnly() {
