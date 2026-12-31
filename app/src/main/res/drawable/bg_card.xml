@@ -1,17 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Frosted dark emerald glass body -->
+    <!-- Frosted obsidian-black glass body with subtle sky-blue rim -->
     <item>
         <shape android:shape="rectangle">
             <gradient
                 android:angle="315"
-                android:startColor="#B00A281D"
-                android:centerColor="#B8051610"
-                android:endColor="#C8020A07"
+                android:startColor="#B4061022"
+                android:centerColor="#BE030712"
+                android:endColor="#CC010309"
                 android:type="linear" />
             <stroke
                 android:width="1dp"
-                android:color="#5E34D399" />
+                android:color="#5E38BDF8" />
             <corners android:radius="18dp" />
         </shape>
     </item>
@@ -24,8 +24,8 @@
         <shape android:shape="rectangle">
             <gradient
                 android:angle="270"
-                android:startColor="#26C9FFEA"
-                android:centerColor="#086EE7B7"
+                android:startColor="#24BAE6FD"
+                android:centerColor="#087DD3FC"
                 android:endColor="#00000000"
                 android:type="linear" />
             <corners

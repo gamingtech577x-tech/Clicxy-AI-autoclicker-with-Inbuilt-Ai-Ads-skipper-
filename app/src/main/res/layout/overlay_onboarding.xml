@@ -110,7 +110,7 @@
                     android:layout_marginTop="8dp"
                     android:gravity="center"
                     android:lineSpacingExtra="3dp"
-                    android:text="Your all-in-one frosted emerald assistant combining Auto Clicker, Macros, Smart Ad Skipper, and Free Gemini Vision AI."
+                    android:text="Your all-in-one dark sky-blue glass assistant combining Auto Clicker, Macros, Smart Ad Skipper, and Free Gemini Vision AI."
                     android:textColor="@color/text_primary"
                     android:textSize="13sp" />
 

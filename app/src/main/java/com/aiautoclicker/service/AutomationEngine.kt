@@ -1303,23 +1303,82 @@ class AutomationEngine(
         val limiter = app.aiRateLimiter
         var lastAiSig: IntArray? = null
         var lastGoalUsed = ""
+        var lastSeenPkg = ""
         var cachedReusableText = ""
         var cachedMissCount = 0
+        var lastTapAtMs = 0L
+        var lastTappedNorm = ""
+        var lastTapX = -1
+        var lastTapY = -1
+        var sameTargetTapCount = 0
+
+        val blockedChooserPkgs = setOf(
+            "android",
+            "com.android.vending",
+            "com.android.packageinstaller",
+            "com.google.android.packageinstaller",
+            "com.android.intentresolver",
+            context.packageName
+        )
+        val unsafeFastWords = setOf(
+            "install", "download", "buy", "purchase", "pay", "upi", "otp",
+            "password", "uninstall", "delete", "sponsored", "advertisement",
+            "chrome", "brave", "firefox", "cancel", "open with", "remember my choice"
+        )
+
+        fun clearFastCache() {
+            cachedReusableText = ""
+            cachedMissCount = 0
+            lastTappedNorm = ""
+            sameTargetTapCount = 0
+        }
 
         RuntimeState.updateDiagnostics {
             it.copy(
                 lastAction = "AI Smart Click",
-                statusMessage = "AI Smart Click ready (fast mode)",
+                statusMessage = "AI Smart Click ready",
                 source = "AI"
             )
         }
 
         while (RuntimeState.canExecuteTap(generation) && scope.isActive) {
             val s = RuntimeState.settings.value
-            if (s.runMode == com.aiautoclicker.core.AppRunMode.BOTH_AUTO && RuntimeState.adDetectedActive.value) {
-                delay(150L)
+            val adActive = com.adskipper.universal.Engine.isAdSessionActive() ||
+                (s.autoSkipEnabled && RuntimeState.adDetectedActive.value) ||
+                (s.runMode == com.aiautoclicker.core.AppRunMode.BOTH_AUTO && RuntimeState.adDetectedActive.value)
+            if (adActive) {
+                clearFastCache()
+                RuntimeState.clearHighlights()
+                delay(220L)
                 continue
             }
+
+            // Never click inside system choosers ("Open with"), Play Store, installers, Clicxy, or fullscreen ad SDK activities
+            val fgPkg = AutoClickerAccessibilityService.lastPkg
+            val fgClass = AutoClickerAccessibilityService.lastClass
+            if (fgPkg.isNotEmpty() && fgPkg != lastSeenPkg) {
+                if (lastSeenPkg.isNotEmpty()) {
+                    // Foreground app changed — drop cached fast-tap text so we never tap it in another app/ad
+                    clearFastCache()
+                    lastAiSig = null
+                    RuntimeState.clearHighlights()
+                }
+                lastSeenPkg = fgPkg
+            }
+            if (fgPkg in blockedChooserPkgs ||
+                com.adskipper.universal.AdContext.hasFullscreenSdkActivity(fgClass)
+            ) {
+                clearFastCache()
+                RuntimeState.clearHighlights()
+                RuntimeState.setAiStatusSummary(
+                    if (fgPkg == "android" || fgPkg == "com.android.intentresolver") "AI paused on system chooser"
+                    else if (fgPkg == "com.android.vending") "AI paused on Play Store"
+                    else "AI paused (ad/protected screen)"
+                )
+                delay(450L)
+                continue
+            }
+
             if (!s.aiEnabled || !keyStore.hasApiKey()) {
                 RuntimeState.setAiStatusSummary("AI Smart Click needs API key in Settings")
                 RuntimeState.updateDiagnostics {
@@ -1346,10 +1405,17 @@ class AutomationEngine(
             }
             if (goal != lastGoalUsed) {
                 lastGoalUsed = goal
-                cachedReusableText = ""
-                cachedMissCount = 0
+                clearFastCache()
                 lastAiSig = null
             }
+
+            // Enforce minimum post-tap cooldown so animated/slow screens never get double-clicked rapidly
+            val elapsedSinceTap = System.currentTimeMillis() - lastTapAtMs
+            if (lastTapAtMs > 0L && elapsedSinceTap < 900L) {
+                delay((900L - elapsedSinceTap).coerceIn(120L, 450L))
+                continue
+            }
+
             val captureSvc = ScreenCaptureService.instance
             if (captureSvc == null || !RuntimeState.screenCaptureActive.value) {
                 RuntimeState.updateDiagnostics {
@@ -1364,72 +1430,141 @@ class AutomationEngine(
             }
             val cap = captureSvc.captureFrameInfo(hideOverlaysTemporarily = false)
             if (cap == null) {
-                delay(250L)
+                delay(280L)
                 continue
             }
             try {
                 if (isProtectedOrBlankFrame(cap.bitmap)) {
-                    delay(350L)
+                    RuntimeState.clearHighlights()
+                    delay(400L)
                     continue
                 }
                 val sig = computeSmallSignature(cap.bitmap)
-                val sameScreen = lastAiSig?.let { signatureDiff(sig, it) < 3.0f } == true
+                val sameScreen = lastAiSig?.let { signatureDiff(sig, it) < 5.0f } == true
                 if (sameScreen) {
-                    delay(140L)
+                    delay(220L)
                     continue
                 }
 
-                // FAST PATH: If Gemini previously identified a static reusable button label (e.g. "Next", "Claim"),
-                // locate and tap it locally via on-device OCR in ~100ms with ZERO network delay & ZERO API calls!
+                // FAST PATH: Only reuse a cached Gemini button label when it matches STRICTLY (92%+),
+                // isn't on an ad/forbidden screen, and respects a safe cooldown against rapid misclicks!
                 if (cachedReusableText.isNotBlank() && cachedMissCount < 2) {
                     val full = ocrEngine.recognizeFull(cap.bitmap, scaleX = cap.scaleX, scaleY = cap.scaleY)
                     if (!RuntimeState.canExecuteTap(generation)) return
+
+                    val ocrTexts = full.lines.map { it.text.take(80) }
+                    val adCtx = AdContextAnalyzer.score(
+                        texts = ocrTexts,
+                        viewIds = emptyList(),
+                        sdkHint = false,
+                        windowClass = fgClass,
+                        hasCountdown = ocrTexts.any { SkipTextClassifier.classifyWithContext(it, false, false).kind == SkipTextClassifier.Kind.COUNTDOWN },
+                        stickyAfterTap = false
+                    )
+                    if (adCtx.score >= 0.55f || adCtx.hasCountdown) {
+                        clearFastCache()
+                        RuntimeState.clearHighlights()
+                        RuntimeState.setAiStatusSummary("AI paused — ad detected on screen")
+                        delay(450L)
+                        continue
+                    }
+
+                    val normCached = TextMatcher.normalize(cachedReusableText)
                     val match = TextMatcher.findMatch(
                         targetText = cachedReusableText,
                         screenElements = full.elements,
                         excludedRects = RuntimeState.overlayExclusionRects.value,
-                        thresholdPercent = 82
+                        thresholdPercent = 92
                     )
-                    if (match is TextMatchResult.Matched) {
-                        val cx = match.candidate.bounds.centerX()
-                        val cy = match.candidate.bounds.centerY()
-                        cachedMissCount = 0
-                        lastAiSig = sig
-                        RuntimeState.setHighlights(
-                            listOf(HighlightBox(match.candidate.bounds, if (s.ocrTestMode) "TEST FAST: $cachedReusableText" else "⚡ $cachedReusableText", s.ocrTestMode))
-                        )
-                        if (s.ocrTestMode) {
-                            RuntimeState.setAiStatusSummary("⚡ Fast match '$cachedReusableText' (0 AI call)")
-                        } else {
-                            val tapped = AutoClickerAccessibilityService.instance?.performTap(
-                                x = cx.toFloat(),
-                                y = cy.toFloat(),
-                                durationMs = s.tapDurationMs,
-                                expectedGeneration = generation
-                            ) == true
-                            RuntimeState.setAiStatusSummary(if (tapped) "⚡ Fast tap '$cachedReusableText'" else "Tap cancelled")
-                            RuntimeState.updateDiagnostics {
-                                it.copy(
-                                    targetText = goal,
-                                    candidateText = match.candidate.text,
-                                    similarity = match.candidate.similarity,
-                                    tapX = cx,
-                                    tapY = cy,
-                                    isTestMode = false,
-                                    lastAction = if (tapped) "AI-Fast tap ($cx, $cy)" else "Tap cancelled",
-                                    statusMessage = "Instant cached tap (0 AI delay)",
-                                    timestamp = System.currentTimeMillis(),
-                                    source = "AI-FAST"
-                                )
-                            }
+                    val safeMatch = (match as? TextMatchResult.Matched)?.takeIf { m ->
+                        val candNorm = m.candidate.normalizedText
+                        val lenOk = abs(candNorm.length - normCached.length) <= 2
+                        val notUnsafe = unsafeFastWords.none { bad -> candNorm.contains(bad) } &&
+                            !AdContextAnalyzer.isForbiddenActionLabel(m.candidate.text)
+                        lenOk && notUnsafe
+                    }
+
+                    if (safeMatch != null) {
+                        val cx = safeMatch.candidate.bounds.centerX()
+                        val cy = safeMatch.candidate.bounds.centerY()
+                        val nowWall = System.currentTimeMillis()
+                        val sameSpot = lastTappedNorm == normCached &&
+                            lastTapX >= 0 && lastTapY >= 0 &&
+                            abs(cx - lastTapX) < 60 && abs(cy - lastTapY) < 60
+
+                        if (sameSpot && nowWall - lastTapAtMs < 1400L) {
+                            delay(240L)
+                            continue
                         }
-                        delay(160L)
-                        continue
+                        if (sameSpot && sameTargetTapCount >= 2) {
+                            // Button stayed unchanged after 2 taps — stop hammering it & re-ask Gemini!
+                            clearFastCache()
+                            RuntimeState.clearHighlights()
+                            RuntimeState.setAiStatusSummary("Fast-tap paused — re-verifying with AI")
+                        } else {
+                            cachedMissCount = 0
+                            lastAiSig = sig
+                            RuntimeState.setHighlights(
+                                listOf(HighlightBox(safeMatch.candidate.bounds, if (s.ocrTestMode) "TEST FAST: $cachedReusableText" else "⚡ $cachedReusableText", s.ocrTestMode))
+                            )
+                            if (s.ocrTestMode) {
+                                RuntimeState.setAiStatusSummary("⚡ Fast match '$cachedReusableText' (0 AI call)")
+                                delay(380L)
+                                RuntimeState.clearHighlights()
+                            } else {
+                                // Re-verify foreground app didn't flip to an ad/chooser right before dispatching tap
+                                val latestPkg = AutoClickerAccessibilityService.lastPkg
+                                val latestCls = AutoClickerAccessibilityService.lastClass
+                                val safeNow = latestPkg !in blockedChooserPkgs &&
+                                    !com.adskipper.universal.AdContext.hasFullscreenSdkActivity(latestCls) &&
+                                    !com.adskipper.universal.Engine.isAdSessionActive()
+                                val tapped = if (safeNow) {
+                                    AutoClickerAccessibilityService.instance?.performTap(
+                                        x = cx.toFloat(),
+                                        y = cy.toFloat(),
+                                        durationMs = s.tapDurationMs,
+                                        expectedGeneration = generation
+                                    ) == true
+                                } else false
+
+                                if (tapped) {
+                                    val tNow = System.currentTimeMillis()
+                                    lastTapAtMs = tNow
+                                    sameTargetTapCount = if (sameSpot) sameTargetTapCount + 1 else 1
+                                    lastTappedNorm = normCached
+                                    lastTapX = cx
+                                    lastTapY = cy
+                                }
+                                RuntimeState.setAiStatusSummary(
+                                    if (tapped) "⚡ Fast tap '$cachedReusableText'"
+                                    else if (!safeNow) "Fast-tap blocked (ad/chooser)"
+                                    else "Tap cancelled"
+                                )
+                                RuntimeState.updateDiagnostics {
+                                    it.copy(
+                                        targetText = goal,
+                                        candidateText = safeMatch.candidate.text,
+                                        similarity = safeMatch.candidate.similarity,
+                                        tapX = cx,
+                                        tapY = cy,
+                                        isTestMode = false,
+                                        lastAction = if (tapped) "AI-Fast tap ($cx, $cy)" else "Tap cancelled",
+                                        statusMessage = "Guarded cached tap",
+                                        timestamp = System.currentTimeMillis(),
+                                        source = "AI-FAST"
+                                    )
+                                }
+                                delay(320L)
+                                RuntimeState.clearHighlights()
+                            }
+                            continue
+                        }
                     } else {
                         cachedMissCount++
                         if (cachedMissCount >= 2) {
-                            cachedReusableText = ""
+                            clearFastCache()
                         }
+                        RuntimeState.clearHighlights()
                     }
                 }
 
@@ -1437,7 +1572,7 @@ class AutomationEngine(
                 val gate = limiter.canCall(wallNow, s.aiMinCooldownSec, keyStore.getCallsToday(), s.aiDailyCallLimit)
                 if (gate != null) {
                     RuntimeState.setAiStatusSummary("AI waiting: $gate")
-                    delay(if (gate == "Cooldown") 120L else 1200L)
+                    delay(if (gate == "Cooldown") 180L else 1200L)
                     continue
                 }
 
@@ -1456,9 +1591,16 @@ class AutomationEngine(
                         keyStore.recordCall()
                         limiter.markCalled(wallNow)
                         lastAiSig = sig
-                        if (t.reusable && t.matchText.isNotBlank()) {
+                        val matchNorm = TextMatcher.normalize(t.matchText)
+                        val matchSafe = t.reusable &&
+                            matchNorm.length >= 3 &&
+                            unsafeFastWords.none { bad -> matchNorm.contains(bad) } &&
+                            !AdContextAnalyzer.isForbiddenActionLabel(t.matchText)
+                        if (matchSafe) {
                             cachedReusableText = t.matchText
                             cachedMissCount = 0
+                        } else {
+                            clearFastCache()
                         }
                         val pt = t.toPixelPoint(cap.realWidth, cap.realHeight)
                         if (t.found && pt != null) {
@@ -1475,6 +1617,8 @@ class AutomationEngine(
                             )
                             if (hitsOverlay) {
                                 RuntimeState.setAiStatusSummary("AI refused (over Clicxy menu)")
+                                delay(260L)
+                                RuntimeState.clearHighlights()
                             } else if (s.ocrTestMode) {
                                 RuntimeState.setAiStatusSummary("AI TEST → ${t.label} ($tx,$ty)")
                                 RuntimeState.updateDiagnostics {
@@ -1491,15 +1635,35 @@ class AutomationEngine(
                                         source = "AI"
                                     )
                                 }
+                                delay(420L)
+                                RuntimeState.clearHighlights()
                             } else {
-                                val tapped = AutoClickerAccessibilityService.instance?.performTap(
-                                    x = tx.toFloat(),
-                                    y = ty.toFloat(),
-                                    durationMs = s.tapDurationMs,
-                                    expectedGeneration = generation
-                                ) == true
+                                val latestPkg = AutoClickerAccessibilityService.lastPkg
+                                val latestCls = AutoClickerAccessibilityService.lastClass
+                                val safeNow = latestPkg !in blockedChooserPkgs &&
+                                    !com.adskipper.universal.AdContext.hasFullscreenSdkActivity(latestCls) &&
+                                    !com.adskipper.universal.Engine.isAdSessionActive()
+                                val tapped = if (safeNow) {
+                                    AutoClickerAccessibilityService.instance?.performTap(
+                                        x = tx.toFloat(),
+                                        y = ty.toFloat(),
+                                        durationMs = s.tapDurationMs,
+                                        expectedGeneration = generation
+                                    ) == true
+                                } else false
+
+                                if (tapped) {
+                                    lastTapAtMs = System.currentTimeMillis()
+                                    val lblNorm = TextMatcher.normalize(t.label)
+                                    val sameSpot = lastTappedNorm == lblNorm && abs(tx - lastTapX) < 60 && abs(ty - lastTapY) < 60
+                                    sameTargetTapCount = if (sameSpot) sameTargetTapCount + 1 else 1
+                                    lastTappedNorm = lblNorm
+                                    lastTapX = tx
+                                    lastTapY = ty
+                                }
                                 RuntimeState.setAiStatusSummary(
-                                    if (tapped) (if (t.reusable) "AI tapped '${t.label}' (cached ⚡)" else "AI tapped '${t.label}'")
+                                    if (tapped) (if (matchSafe) "AI tapped '${t.label}' (cached ⚡)" else "AI tapped '${t.label}'")
+                                    else if (!safeNow) "AI tap blocked (ad/chooser)"
                                     else "AI tap cancelled"
                                 )
                                 RuntimeState.updateDiagnostics {
@@ -1516,6 +1680,8 @@ class AutomationEngine(
                                         source = "AI"
                                     )
                                 }
+                                delay(320L)
+                                RuntimeState.clearHighlights()
                             }
                         } else {
                             RuntimeState.clearHighlights()
@@ -1537,20 +1703,22 @@ class AutomationEngine(
                     }
                     is com.aiautoclicker.ai.AiCallResult.RateLimited -> {
                         limiter.markRateLimited(wallNow, res.retryAfterMs)
+                        RuntimeState.clearHighlights()
                         RuntimeState.setAiStatusSummary("AI 429 — paused 60s")
                         delay(1500L)
                     }
                     is com.aiautoclicker.ai.AiCallResult.Error -> {
+                        RuntimeState.clearHighlights()
                         RuntimeState.setAiStatusSummary("AI err: ${res.message.take(36)}")
                         delay(900L)
                     }
                 }
-                // Short settle so the next screen transition is acted upon immediately!
-                delay(160L)
+                delay(260L)
             } finally {
                 cap.bitmap.recycle()
             }
         }
+        RuntimeState.clearHighlights()
     }
 
     private fun computeSmallSignature(bmp: Bitmap): IntArray {

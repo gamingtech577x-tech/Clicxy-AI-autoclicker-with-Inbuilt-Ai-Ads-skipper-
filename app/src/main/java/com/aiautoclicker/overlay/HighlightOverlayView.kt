@@ -56,7 +56,7 @@ class HighlightOverlayView(context: Context) : View(context) {
                 box.isAmbiguous -> Color.rgb(245, 176, 65) // Warm amber
                 box.isAutoSkip -> androidx.core.content.ContextCompat.getColor(context, com.aiautoclicker.R.color.gold_primary)
                 box.isTestMode -> androidx.core.content.ContextCompat.getColor(context, com.aiautoclicker.R.color.gold_bright)
-                else -> Color.rgb(34, 197, 94)             // Status OK green
+                else -> Color.rgb(56, 189, 248)            // Sky blue active highlight
             }
             strokePaint.color = baseColor
             strokePaint.pathEffect = if (box.isTestMode) dashEffect else null

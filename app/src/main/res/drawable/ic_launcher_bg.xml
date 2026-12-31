@@ -2,19 +2,33 @@
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item>
         <shape android:shape="rectangle">
-            <solid android:color="#FF010605" />
+            <solid android:color="#FF010308" />
         </shape>
     </item>
+    <!-- Top-right sky-blue atmospheric glow -->
     <item>
         <shape android:shape="rectangle">
             <gradient
                 android:type="radial"
-                android:centerX="0.5"
-                android:centerY="0.4"
-                android:gradientRadius="72dp"
-                android:startColor="#FF08744B"
-                android:centerColor="#FF033020"
-                android:endColor="#00010605" />
+                android:centerX="0.90"
+                android:centerY="0.16"
+                android:gradientRadius="68dp"
+                android:startColor="#E00EA5E9"
+                android:centerColor="#660369A1"
+                android:endColor="#00010308" />
+        </shape>
+    </item>
+    <!-- Bottom-left deep electric-blue glow -->
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:type="radial"
+                android:centerX="0.10"
+                android:centerY="0.86"
+                android:gradientRadius="66dp"
+                android:startColor="#CC0284C7"
+                android:centerColor="#55082F49"
+                android:endColor="#00010308" />
         </shape>
     </item>
 </layer-list>

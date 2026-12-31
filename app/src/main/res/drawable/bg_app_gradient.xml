@@ -1,27 +1,52 @@
 <?xml version="1.0" encoding="utf-8"?>
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Base obsidian emerald-black gradient -->
+    <!-- Deep pitch-black obsidian base (matching dark black diagonal center) -->
     <item>
         <shape android:shape="rectangle">
             <gradient
-                android:angle="270"
-                android:startColor="#FF021C13"
-                android:centerColor="#FF020C08"
-                android:endColor="#FF010403"
+                android:angle="135"
+                android:startColor="#FF02040B"
+                android:centerColor="#FF000104"
+                android:endColor="#FF02050D"
                 android:type="linear" />
         </shape>
     </item>
-    <!-- Luminous emerald aurora glow at top-center (matching reference card) -->
+    <!-- Right / top-right sky-blue atmospheric cloud glow -->
     <item>
         <shape android:shape="rectangle">
             <gradient
                 android:type="radial"
-                android:centerX="0.5"
-                android:centerY="0.16"
-                android:gradientRadius="680dp"
-                android:startColor="#CC066642"
-                android:centerColor="#55043B27"
-                android:endColor="#00010504" />
+                android:centerX="0.96"
+                android:centerY="0.18"
+                android:gradientRadius="460dp"
+                android:startColor="#BB0284C7"
+                android:centerColor="#55075985"
+                android:endColor="#00000104" />
+        </shape>
+    </item>
+    <!-- Left / bottom-left sky-blue atmospheric cloud glow -->
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:type="radial"
+                android:centerX="0.04"
+                android:centerY="0.80"
+                android:gradientRadius="480dp"
+                android:startColor="#B00369A1"
+                android:centerColor="#50082F49"
+                android:endColor="#00000104" />
+        </shape>
+    </item>
+    <!-- Subtle outer cyan highlight whisper on far right edge -->
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:type="radial"
+                android:centerX="1.0"
+                android:centerY="0.58"
+                android:gradientRadius="260dp"
+                android:startColor="#4438BDF8"
+                android:endColor="#00000104" />
         </shape>
     </item>
 </layer-list>

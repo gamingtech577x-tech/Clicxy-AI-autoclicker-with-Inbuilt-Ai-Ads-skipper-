@@ -356,14 +356,13 @@ class AutoSkipActivity : AppCompatActivity() {
     private fun observeState() {
         lifecycleScope.launch {
             RuntimeState.settings.collectLatest { settings ->
-                val goldBg = ContextCompat.getColor(this@AutoSkipActivity, R.color.teal_primary)
-                val darkBg = ContextCompat.getColor(this@AutoSkipActivity, R.color.bg_surface_elevated)
-                val goldFg = ContextCompat.getColor(this@AutoSkipActivity, R.color.text_on_teal)
+                val activeFg = ContextCompat.getColor(this@AutoSkipActivity, R.color.text_primary)
                 val mutedFg = ContextCompat.getColor(this@AutoSkipActivity, R.color.text_secondary)
 
                 fun styleBtn(btn: com.google.android.material.button.MaterialButton, active: Boolean) {
-                    btn.setBackgroundColor(if (active) goldBg else darkBg)
-                    btn.setTextColor(if (active) goldFg else mutedFg)
+                    btn.backgroundTintList = null
+                    btn.setBackgroundResource(if (active) R.drawable.bg_btn_primary_glass else R.drawable.bg_btn_secondary_glass)
+                    btn.setTextColor(if (active) activeFg else mutedFg)
                 }
 
                 styleBtn(binding.btnSkipRunClickerOnly, settings.runMode == AppRunMode.CLICKER_ONLY)

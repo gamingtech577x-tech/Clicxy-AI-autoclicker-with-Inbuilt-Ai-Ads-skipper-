@@ -96,14 +96,13 @@ class MacroEditorActivity : AppCompatActivity() {
     }
 
     private fun updateMarkersButtonUi(visible: Boolean) {
-        val goldBg = ContextCompat.getColor(this, R.color.teal_primary)
-        val darkBg = ContextCompat.getColor(this, R.color.bg_surface_elevated)
-        val goldFg = ContextCompat.getColor(this, R.color.text_on_teal)
-        val brightGold = ContextCompat.getColor(this, R.color.teal_bright)
+        val activeFg = ContextCompat.getColor(this, R.color.text_primary)
+        val brightAccent = ContextCompat.getColor(this, R.color.teal_bright)
         binding.btnToggleMarkers.text = if (visible) "Hide Markers" else "Show Markers"
-        binding.btnToggleMarkers.setBackgroundColor(if (visible) goldBg else darkBg)
-        binding.btnToggleMarkers.setTextColor(if (visible) goldFg else brightGold)
-        binding.btnToggleMarkers.iconTint = android.content.res.ColorStateList.valueOf(if (visible) goldFg else brightGold)
+        binding.btnToggleMarkers.backgroundTintList = null
+        binding.btnToggleMarkers.setBackgroundResource(if (visible) R.drawable.bg_btn_primary_glass else R.drawable.bg_btn_secondary_glass)
+        binding.btnToggleMarkers.setTextColor(if (visible) activeFg else brightAccent)
+        binding.btnToggleMarkers.iconTint = android.content.res.ColorStateList.valueOf(if (visible) activeFg else brightAccent)
     }
 
     override fun onResume() {

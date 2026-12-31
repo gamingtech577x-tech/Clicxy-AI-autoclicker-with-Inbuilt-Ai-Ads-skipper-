@@ -36,7 +36,7 @@ class OnboardingHelper(
             badge = "WELCOME",
             iconRes = R.drawable.ic_launcher_fg,
             title = "Welcome to Clicxy",
-            summary = "Your all-in-one automation & ad-guard studio in Dark Emerald frosted glass — built to be fast, smart, and effortless.",
+            summary = "Your all-in-one automation & ad-guard studio in Dark Black & Sky Blue glass — built to be fast, smart, and effortless.",
             bullets = listOf(
                 "Auto Clicker" to "OCR text matching, fixed tap points, and multi-step macros.",
                 "Smart Ad Skipper" to "Closes video, multi-step, and Play Store overlay ads automatically.",
@@ -48,7 +48,7 @@ class OnboardingHelper(
             badge = "STEP 1 • SETUP",
             iconRes = R.drawable.ic_accessibility,
             title = "Quick Permission Setup",
-            summary = "Use the 4-chip status strip at the top of the home screen to get green lights in under a minute.",
+            summary = "Use the 4-chip status strip at the top of the home screen to get blue lights in under a minute.",
             bullets = listOf(
                 "Access" to "Tap to open Accessibility Settings and enable 'Clicxy' under Installed apps.",
                 "Overlay" to "Allows the floating menu, tap markers, and Ad Monitor over other apps.",
@@ -96,9 +96,9 @@ class OnboardingHelper(
             badge = "STEP 5 • OVERLAY",
             iconRes = R.drawable.ic_settings,
             title = "Floating Menu & Ad Monitor",
-            summary = "Tap 'Enable Menu' to bring up the sleek frosted emerald toolbar — compact, resizable, and animated.",
+            summary = "Tap 'Enable Menu' to bring up the sleek frosted sky-blue toolbar — compact, resizable, and animated.",
             bullets = listOf(
-                "Hide & Unhide" to "Tap Hide to smoothly collapse into a glowing emerald bubble; tap the bubble to spring-expand back.",
+                "Hide & Unhide" to "Tap Hide to smoothly collapse into a glowing sky-blue bubble; tap the bubble to spring-expand back.",
                 "Resize & Layouts" to "Tap 1C / 2C / 3C / RW to switch layouts, or drag the ◢ corner to resize (60%–145%).",
                 "Reorder Buttons" to "Long-press any toolbar button and drag it to swap slots however you like.",
                 "AD MONITOR" to "Drag/collapse the live status card anytime. Quick buttons: SKIP, TEST, PAUSE, and LOG."

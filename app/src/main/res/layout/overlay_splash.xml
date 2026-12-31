@@ -13,7 +13,7 @@
         android:layout_height="match_parent"
         android:gravity="center">
 
-        <!-- Outer glowing emerald pulse ring -->
+        <!-- Outer glowing sky-blue pulse ring -->
         <View
             android:id="@+id/splashRingOuter"
             android:layout_width="170dp"
@@ -21,7 +21,7 @@
             android:layout_gravity="center"
             android:background="@drawable/bg_splash_ring" />
 
-        <!-- Inner glowing emerald pulse ring -->
+        <!-- Inner glowing sky-blue pulse ring -->
         <View
             android:id="@+id/splashRingInner"
             android:layout_width="124dp"

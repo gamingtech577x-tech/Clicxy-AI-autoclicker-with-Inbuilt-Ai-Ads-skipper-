@@ -20,7 +20,7 @@ import androidx.core.content.ContextCompat
 import com.aiautoclicker.R
 
 /**
- * Lightweight native animation, frosted-glass blur (API 31+), and emerald-glow helpers for Clicxy.
+ * Lightweight native animation, frosted-glass blur (API 31+), and sky-blue glow helpers for Clicxy.
  */
 object UiEffects {
 
@@ -140,8 +140,8 @@ object UiEffects {
     }
 
     /**
-     * Branded Dark Emerald frosted glass opening animation (~1.15s total).
-     * Expands concentric emerald rings, spring-pops the Clicxy reticle, fades in
+     * Branded Dark Black & Sky Blue frosted glass opening animation (~1.15s total).
+     * Expands concentric sky-blue rings, spring-pops the Clicxy reticle, fades in
      * wordmark/tagline, then smoothly unveils the dashboard underneath.
      */
     fun playOpeningAnimation(
@@ -188,7 +188,7 @@ object UiEffects {
             .setInterpolator(OvershootInterpolator(1.7f))
             .start()
 
-        // 2. Concentric emerald ripple rings
+        // 2. Concentric sky-blue ripple rings
         ringInner.animate()
             .scaleX(1.35f)
             .scaleY(1.35f)

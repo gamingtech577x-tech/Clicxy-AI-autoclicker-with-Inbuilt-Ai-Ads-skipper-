@@ -1,11 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ripple xmlns:android="http://schemas.android.com/apk/res/android"
-    android:color="#66ECFDF5">
+    android:color="#66BAE6FD">
     <item>
         <selector>
             <item android:state_enabled="false">
                 <shape android:shape="rectangle">
-                    <solid android:color="#4010B981" />
+                    <solid android:color="#400A192F" />
+                    <stroke
+                        android:width="1dp"
+                        android:color="#3338BDF8" />
                     <corners android:radius="14dp" />
                 </shape>
             </item>
@@ -15,11 +18,12 @@
                         <shape android:shape="rectangle">
                             <gradient
                                 android:angle="135"
-                                android:startColor="#FF34D399"
-                                android:endColor="#FF059669" />
+                                android:startColor="#EE0C3A62"
+                                android:centerColor="#EE071E36"
+                                android:endColor="#EE041020" />
                             <stroke
-                                android:width="1.2dp"
-                                android:color="#EEA7F3D0" />
+                                android:width="1.4dp"
+                                android:color="#FFBAE6FD" />
                             <corners android:radius="14dp" />
                         </shape>
                     </item>
@@ -27,28 +31,46 @@
             </item>
             <item>
                 <layer-list>
+                    <!-- Dark glossy obsidian-sapphire body (NOT solid blue) -->
                     <item>
                         <shape android:shape="rectangle">
                             <gradient
                                 android:angle="135"
-                                android:startColor="#FF10B981"
-                                android:centerColor="#FF0EA571"
-                                android:endColor="#FF047857" />
+                                android:startColor="#EA0C3256"
+                                android:centerColor="#EA051226"
+                                android:endColor="#F0020712" />
                             <stroke
-                                android:width="1dp"
-                                android:color="#99A7F3D0" />
+                                android:width="1.2dp"
+                                android:color="#EE7DD3FC" />
                             <corners android:radius="14dp" />
                         </shape>
                     </item>
+                    <!-- Diagonal shining sky-blue light sweep inside edge -->
                     <item
                         android:top="1dp"
                         android:left="1dp"
                         android:right="1dp"
-                        android:bottom="14dp">
+                        android:bottom="1dp">
+                        <shape android:shape="rectangle">
+                            <gradient
+                                android:angle="45"
+                                android:startColor="#3038BDF8"
+                                android:centerColor="#050EA5E9"
+                                android:endColor="#3A7DD3FC" />
+                            <corners android:radius="13dp" />
+                        </shape>
+                    </item>
+                    <!-- Crisp top specular glass reflection -->
+                    <item
+                        android:top="1dp"
+                        android:left="1dp"
+                        android:right="1dp"
+                        android:bottom="16dp">
                         <shape android:shape="rectangle">
                             <gradient
                                 android:angle="270"
-                                android:startColor="#44FFFFFF"
+                                android:startColor="#48E0F2FE"
+                                android:centerColor="#147DD3FC"
                                 android:endColor="#00FFFFFF" />
                             <corners
                                 android:topLeftRadius="13dp"

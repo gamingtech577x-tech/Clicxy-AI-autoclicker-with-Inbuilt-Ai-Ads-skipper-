@@ -642,7 +642,7 @@ class FloatingToolbarService : Service() {
         val dotColor = when {
             mode == AppRunMode.CLICKER_ONLY -> themeHex(R.color.text_muted)            // Muted: disabled by mode
             st == com.adskipper.universal.EngineState.RUNNING && adActive -> themeHex(R.color.gold_bright) // Accent: active ad (auto-clicker paused)
-            st == com.adskipper.universal.EngineState.RUNNING -> "#22C55E"             // Active green: standby / monitoring
+            st == com.adskipper.universal.EngineState.RUNNING -> "#38BDF8"             // Active sky blue: standby / monitoring
             st == com.adskipper.universal.EngineState.PAUSED -> "#F5B041"              // Amber: paused
             else -> themeHex(R.color.text_muted)                                       // Muted: standby/stopped
         }

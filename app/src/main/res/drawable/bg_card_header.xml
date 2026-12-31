@@ -1,24 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Translucent frosted emerald header bar -->
+    <!-- Translucent frosted obsidian header bar -->
     <item>
         <shape android:shape="rectangle">
             <gradient
                 android:angle="270"
-                android:startColor="#CC062519"
-                android:endColor="#BF020E0A"
+                android:startColor="#CC041024"
+                android:endColor="#C001040B"
                 android:type="linear" />
         </shape>
     </item>
-    <!-- Subtle luminous bottom hairline -->
+    <!-- Subtle luminous sky-blue bottom hairline -->
     <item android:gravity="bottom">
         <shape android:shape="rectangle">
             <size android:height="1dp" />
             <gradient
                 android:angle="0"
-                android:startColor="#1534D399"
-                android:centerColor="#776EE7B7"
-                android:endColor="#1534D399" />
+                android:startColor="#1538BDF8"
+                android:centerColor="#887DD3FC"
+                android:endColor="#1538BDF8" />
         </shape>
     </item>
 </layer-list>

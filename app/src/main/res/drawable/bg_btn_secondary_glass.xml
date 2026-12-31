@@ -1,17 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ripple xmlns:android="http://schemas.android.com/apk/res/android"
-    android:color="#4034D399">
+    android:color="#4038BDF8">
     <item>
         <selector>
             <item android:state_pressed="true">
                 <shape android:shape="rectangle">
                     <gradient
                         android:angle="270"
-                        android:startColor="#99103D2C"
-                        android:endColor="#AA062117" />
+                        android:startColor="#AA0C2847"
+                        android:endColor="#CC040D1B" />
                     <stroke
                         android:width="1.2dp"
-                        android:color="#CC6EE7B7" />
+                        android:color="#CC7DD3FC" />
                     <corners android:radius="14dp" />
                 </shape>
             </item>
@@ -19,11 +19,11 @@
                 <shape android:shape="rectangle">
                     <gradient
                         android:angle="135"
-                        android:startColor="#AA0F5A3F"
-                        android:endColor="#99063423" />
+                        android:startColor="#CC0B3357"
+                        android:endColor="#BB041326" />
                     <stroke
-                        android:width="1.2dp"
-                        android:color="#EE6EE7B7" />
+                        android:width="1.3dp"
+                        android:color="#EE7DD3FC" />
                     <corners android:radius="14dp" />
                 </shape>
             </item>
@@ -33,11 +33,11 @@
                         <shape android:shape="rectangle">
                             <gradient
                                 android:angle="270"
-                                android:startColor="#700B2A1F"
-                                android:endColor="#8804130E" />
+                                android:startColor="#88071324"
+                                android:endColor="#AA02060F" />
                             <stroke
                                 android:width="1dp"
-                                android:color="#5E34D399" />
+                                android:color="#6638BDF8" />
                             <corners android:radius="14dp" />
                         </shape>
                     </item>
@@ -49,7 +49,7 @@
                         <shape android:shape="rectangle">
                             <gradient
                                 android:angle="270"
-                                android:startColor="#24C9FFEA"
+                                android:startColor="#28BAE6FD"
                                 android:endColor="#00FFFFFF" />
                             <corners
                                 android:topLeftRadius="13dp"
