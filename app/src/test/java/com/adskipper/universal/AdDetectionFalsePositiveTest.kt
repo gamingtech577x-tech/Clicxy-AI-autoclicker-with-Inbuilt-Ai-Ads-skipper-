@@ -179,4 +179,27 @@ class AdDetectionFalsePositiveTest {
         )
         assertTrue("Sponsored Play install card must still be detected", realAd.isAd)
     }
+
+    @Test
+    fun explicitOcrSkipPassesWhileWeakVisualXIsBlocked() {
+        val ocrSkip = Candidate(
+            Source.OCR,
+            "Skip Ad",
+            android.graphics.Rect(850, 100, 1040, 170),
+            0.86f,
+            note = "ocr text"
+        )
+        val pass = Decision.evaluate(listOf(ocrSkip), adScore = 0.62f, thresholdPct = 68, countdownActive = false)
+        assertTrue("Explicit OCR 'Skip Ad' on real ad MUST pass Decision threshold, got ${pass.reason}", pass.chosen != null)
+
+        val bannerVisualX = Candidate(
+            Source.VISUAL,
+            "X icon (ad)",
+            android.graphics.Rect(960, 80, 1030, 150),
+            0.88f,
+            note = "visual circular X"
+        )
+        val block = Decision.evaluate(listOf(bannerVisualX), adScore = 0.60f, thresholdPct = 68, countdownActive = false)
+        assertEquals("Uncorroborated visual X below 0.72 adScore must be blocked", null, block.chosen)
+    }
 }

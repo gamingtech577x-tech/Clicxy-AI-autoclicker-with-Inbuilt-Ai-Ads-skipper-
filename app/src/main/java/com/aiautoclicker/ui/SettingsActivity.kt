@@ -74,11 +74,12 @@ class SettingsActivity : AppCompatActivity() {
 
         binding.swAiEnabled.isChecked = s.aiEnabled
         binding.swAiVerifyAds.isChecked = s.aiVerifyAds
+        binding.swAiLiveWatchAds.isChecked = s.aiLiveWatchAds
         binding.etAiApiKey.setText(if (app.aiKeyStore.hasApiKey()) app.aiKeyStore.getApiKey() else "")
         binding.etAiModelId.setText(s.aiModelId.ifBlank { AppSettings.DEFAULT_AI_MODEL })
         val cd = s.aiMinCooldownSec.coerceIn(1, 30)
         binding.sbAiCooldown.progress = cd - 1
-        binding.tvAiCooldown.text = "Min cooldown between AI calls: $cd s${if (cd == 1) " (fastest)" else ""}"
+        binding.tvAiCooldown.text = "Min cooldown between AI calls: $cd s${when (cd) { 1 -> " (risk 429)"; 4 -> " (free-tier best)"; else -> "" }}"
         val lim = s.aiDailyCallLimit.coerceIn(20, 1000)
         binding.sbAiDailyLimit.progress = ((lim - 20) / 10).coerceIn(0, 98)
         binding.tvAiDailyLimit.text = "Daily free-tier safety limit: $lim calls"
@@ -194,6 +195,11 @@ class SettingsActivity : AppCompatActivity() {
             refreshAiStatusLabel()
         }
 
+        binding.swAiLiveWatchAds.setOnCheckedChangeListener { _, checked ->
+            RuntimeState.setSettings(repo.updateSettings { it.copy(aiLiveWatchAds = checked) })
+            refreshAiStatusLabel()
+        }
+
         binding.btnSaveAiKey.setOnClickListener {
             val key = binding.etAiApiKey.text.toString().trim()
             if (key.isEmpty()) {
@@ -260,7 +266,7 @@ class SettingsActivity : AppCompatActivity() {
         binding.sbAiCooldown.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                 val sec = 1 + progress
-                binding.tvAiCooldown.text = "Min cooldown between AI calls: $sec s${if (sec == 1) " (fastest)" else ""}"
+                binding.tvAiCooldown.text = "Min cooldown between AI calls: $sec s${when (sec) { 1 -> " (risk 429)"; 4 -> " (free-tier best)"; else -> "" }}"
                 if (fromUser) {
                     RuntimeState.setSettings(repo.updateSettings { it.copy(aiMinCooldownSec = sec) })
                 }

@@ -105,7 +105,7 @@ object DismissVerifier {
             val nearSheetHeaderX = panel != null && fy in 0.14f..0.58f && (fx <= 0.24f || fx >= 0.76f)
             val kind = when {
                 (panel != null && panel.contains(r.centerX(), r.centerY())) || nearSheetHeaderX -> Kind.PANEL_X
-                adScore >= 0.62f && isCornerOrTopBar(r, sw, sh) -> Kind.AD_X
+                adScore >= 0.72f && isCornerOrTopBar(r, sw, sh) -> Kind.AD_X
                 else -> Kind.UNRELATED
             }
             if (kind == Kind.UNRELATED) {
@@ -114,17 +114,16 @@ object DismissVerifier {
             }
             val n = prevCount(counts, r)
             val seenTimes = if (fresh) n + 1 else maxOf(1, n)
-            // Fast 1-frame pass ONLY for very strong corner circular X/skip icons inside a confirmed fullscreen AdActivity.
-            val instantOk = strongFsActivity && adScore >= 0.80f && kind == Kind.AD_X && c.score >= 0.84f
             log.add(head)
-            if (!instantOk && seenTimes < 2) {
+            // ALWAYS require 2 consecutive fresh frames for pixel-only shapes so transient video/game graphics never misclick!
+            if (seenTimes < 2) {
                 log.add("  classified: ${kind.name}, waiting: seen once, needs 2 consecutive frames")
                 continue
             }
             val isSkip = c.label.startsWith("Skip")
             val label = if (isSkip) "Skip icon (ad)" else if (kind == Kind.PANEL_X) "X icon (app-install panel)" else "X icon (ad)"
-            val s = c.score * (if (kind == Kind.PANEL_X) 1.0f else 0.96f)
-            log.add("  classified: ${kind.name}, VERIFIED${if (instantOk && seenTimes < 2) " (instant SDK)" else ""} conf=${"%.2f".format(s)}")
+            val s = c.score * (if (kind == Kind.PANEL_X) 1.0f else 0.94f)
+            log.add("  classified: ${kind.name}, VERIFIED conf=${"%.2f".format(s)}")
             out.add(Candidate(Source.VISUAL, label, Rect(r), s, note = c.note + " kind=${kind.name}"))
         }
         if (out.any { it.note.contains("kind=PANEL_X") } && out.any { it.note.contains("kind=AD_X") }) {

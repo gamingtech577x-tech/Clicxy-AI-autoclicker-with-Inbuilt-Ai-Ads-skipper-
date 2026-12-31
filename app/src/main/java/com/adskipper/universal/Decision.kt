@@ -21,10 +21,15 @@ object Decision {
 
     private fun fmt(f: Float): String = "%.2f".format(f)
 
+    private fun cx(r: Rect): Int = (r.left + r.right) shr 1
+    private fun cy(r: Rect): Int = (r.top + r.bottom) shr 1
+    private fun rw(r: Rect): Int = r.right - r.left
+    private fun rh(r: Rect): Int = r.bottom - r.top
+
     private fun near(a: Rect, b: Rect): Boolean {
-        val dx = abs(a.centerX() - b.centerX())
-        val dy = abs(a.centerY() - b.centerY())
-        val big = max(max(a.width(), a.height()), max(b.width(), b.height()))
+        val dx = abs(cx(a) - cx(b))
+        val dy = abs(cy(a) - cy(b))
+        val big = max(max(rw(a), rh(a)), max(rw(b), rh(b)))
         val lim = min(220, max(72, big))
         return dx < lim && dy < lim
     }
@@ -52,7 +57,6 @@ object Decision {
             if (target != null) target.add(c) else clusters.add(arrayListOf(c))
         }
 
-        val mul = 0.55f + 0.45f * adScore
         val fused = ArrayList<Fused>()
         for (cl in clusters) {
             val per = HashMap<Source, Float>()
@@ -63,27 +67,31 @@ object Decision {
             val weak = cl.all { it.weak }
             // Never tap an uncorroborated weak/unlabeled square icon (mute/info/pause/share buttons!).
             if (weak && cl.size < 2) continue
+            val hasExplicitText = cl.any { isExplicitTextSkip(it) }
+            val hasAi = cl.any { it.note == "gemini ai" }
+            val mul = if (hasExplicitText || hasAi) 0.82f + 0.18f * adScore else 0.55f + 0.45f * adScore
             val conf = combined * mul * (if (weak) 0.72f else 1f)
-            val pick = cl.firstOrNull { it.source == Source.ACCESSIBILITY && !it.weak }
+            val pick = cl.firstOrNull { it.note == "gemini ai" }
+                ?: cl.firstOrNull { it.source == Source.ACCESSIBILITY && !it.weak }
                 ?: cl.firstOrNull { it.source == Source.OCR && !it.weak }
                 ?: cl.firstOrNull { it.source == Source.VISUAL }
                 ?: cl[0]
             val tp = pick.tapRect
-            fused.add(Fused(tp.centerX(), tp.centerY(), pick.rect, pick.label, conf, ArrayList(cl), weak))
+            fused.add(Fused(cx(tp), cy(tp), pick.rect, pick.label, conf, ArrayList(cl), weak))
         }
         fused.sortByDescending { it.confidence }
 
         val th = (thresholdPct.coerceAtLeast(50)) / 100f
         val best = fused.firstOrNull { f ->
             if (f.confidence < th) return@firstOrNull false
-            // While an ad countdown timer is actively running, ONLY allow explicit Skip/Close text buttons!
+            val hasAi = f.parts.any { it.note == "gemini ai" }
+            // While an ad countdown timer is actively running, ONLY allow explicit Skip/Close text buttons (never AI/visual X)!
             if (countdownActive && f.parts.none { isExplicitTextSkip(it) }) return@firstOrNull false
             // Weak labels ("continue", "not now") need very strong fullscreen ad context
             if (f.weak && adScore < 0.80f) return@firstOrNull false
-            // Single visual-only shape (no OCR/A11y confirmation) needs strong confidence + confirmed ad context (>=0.62f)
+            // Uncorroborated visual-only shape (no OCR/A11y/AI confirmation) needs VERY strong confidence + ad context
             val visualOnly = f.parts.all { it.source == Source.VISUAL || it.source == Source.ICON }
-            val hasAi = f.parts.any { it.note == "gemini ai" }
-            if (visualOnly && !hasAi && (f.confidence < max(th, 0.68f) || adScore < 0.62f)) return@firstOrNull false
+            if (visualOnly && !hasAi && (f.confidence < max(th, 0.74f) || adScore < 0.72f)) return@firstOrNull false
             true
         }
         val reason = when {

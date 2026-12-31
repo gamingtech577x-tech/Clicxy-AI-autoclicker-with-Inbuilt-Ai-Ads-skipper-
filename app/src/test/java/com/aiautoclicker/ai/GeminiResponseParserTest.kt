@@ -137,4 +137,28 @@ class GeminiResponseParserTest {
         assertEquals("Cooldown", rl.canCall(10_500L, minCooldownSec = 1, callsToday = 1, dailyLimit = 250))
         assertNull(rl.canCall(11_100L, minCooldownSec = 1, callsToday = 1, dailyLimit = 250))
     }
+
+    @Test
+    fun parsesAdTimerWaitSecondsAndClearsTapCoords() {
+        val raw = """
+            {"is_fullscreen_ad":true,"confidence":0.94,"countdown_active":true,"wait_seconds":12,"ad_type":"video","action":"tap","x":930,"y":80,"label":"Skip","reason":"12s countdown active"}
+        """.trimIndent()
+        val v = GeminiResponseParser.parseAdVerdict(raw)!!
+        assertTrue(v.isFullscreenAd)
+        assertTrue(v.countdownActive)
+        assertEquals("wait", v.action)
+        assertEquals(12, v.waitSeconds)
+        assertNull(v.normX)
+        assertNull(v.normY)
+
+        val fallbackRaw = """
+            {"is_fullscreen_ad":true,"confidence":0.90,"countdown_active":true,"ad_type":"interstitial","action":"wait","reason":"Timer ring running"}
+        """.trimIndent()
+        val v2 = GeminiResponseParser.parseAdVerdict(fallbackRaw)!!
+        assertTrue(v2.countdownActive)
+        assertEquals("wait", v2.action)
+        assertEquals(4, v2.waitSeconds)
+        assertNull(v2.normX)
+        assertNull(v2.normY)
+    }
 }

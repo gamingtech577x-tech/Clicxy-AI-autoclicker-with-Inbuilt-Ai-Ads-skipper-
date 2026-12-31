@@ -84,6 +84,8 @@ object Engine {
     private var lastAiSig: IntArray? = null
     private var aiNotAdSig: IntArray? = null
     private var lastAiVerdict: com.aiautoclicker.ai.AiAdVerdict? = null
+    @Volatile private var aiWaitUntilMs = 0L
+    private var lastAiTapAtMs = 0L
     private var lastNonVendingAtMs = 0L
     private var offlineNoCandScans = 0
     private var offlineTapStuck = false
@@ -107,6 +109,10 @@ object Engine {
         windowDirty = true
         lastFrameSeq = -1L
         cache = null
+        // Clear pending timer ONLY if the window actually switched away from an active ad session or into a fresh ad activity.
+        if (session == null || AdContext.hasFullscreenSdkActivity(cls)) {
+            aiWaitUntilMs = 0L
+        }
         hotUntil = max(hotUntil, SystemClock.elapsedRealtime() + 3500L)
         if (AdContext.hasFullscreenSdkActivity(cls)) {
             DebugLog.add("Instant wake: fullscreen ad activity ($cls)")
@@ -177,6 +183,8 @@ object Engine {
         lastAiSig = null
         aiNotAdSig = null
         lastAiVerdict = null
+        aiWaitUntilMs = 0L
+        lastAiTapAtMs = 0L
         offlineNoCandScans = 0
         offlineTapStuck = false
         cache = null
@@ -418,6 +426,27 @@ object Engine {
         }
         lastBlock = null
 
+        val aiKeyStore = com.aiautoclicker.AiAutoClickerApp.instance.aiKeyStore
+        val aiLimiter = com.aiautoclicker.AiAutoClickerApp.instance.aiRateLimiter
+        val liveWatchReady = settings.aiEnabled && settings.aiLiveWatchAds && aiKeyStore.hasApiKey() &&
+            capSvc != null && RuntimeState.screenCaptureActive.value
+        if (liveWatchReady) {
+            val liveWait = runGeminiLiveTick(
+                svc = svc,
+                capSvc = capSvc!!,
+                snap = snap,
+                winClass = winClass,
+                playOverlay = playOverlay,
+                settings = settings,
+                aiKeyStore = aiKeyStore,
+                aiLimiter = aiLimiter,
+                now = now,
+                initialW = sw,
+                initialH = sh
+            )
+            if (liveWait != null) return liveWait
+        }
+
         val accAd = AdContext.score(snap.texts, snap.ids, snap.sdkHint, winClass, snap.countdown, sticky(now))
 
         // Respect user's accessibility toggle for candidates (still keeps safety/ad context!)
@@ -448,8 +477,6 @@ object Engine {
         var aiCountdown = false
         var aiFallbackLocal = true
         var aiWaitingCooldown = false
-        val aiKeyStore = com.aiautoclicker.AiAutoClickerApp.instance.aiKeyStore
-        val aiLimiter = com.aiautoclicker.AiAutoClickerApp.instance.aiRateLimiter
         val aiReady = settings.aiEnabled && settings.aiVerifyAds && aiKeyStore.hasApiKey()
 
         if (needHeavy) {
@@ -834,6 +861,271 @@ object Engine {
         return attemptTap(svc, chosen, sig, now, s, capSvc)
     }
 
+    /**
+     * Gemini Live-Style AI Ad Watcher:
+     * - Gemini is the single source of truth for full-screen ad detection, timer reading, and Skip/Close/X taps.
+     * - Disables offline pixel X-icon guessing so game/video graphics cannot trigger random misclicks.
+     * - Reads exact `wait_seconds` countdowns and sleeps cleanly with a live AD MONITOR countdown (0 wasted API calls).
+     * - Returns `null` ONLY to fall back to the fixed offline engine when rate-limited (429) or daily limit is hit.
+     */
+    private suspend fun runGeminiLiveTick(
+        svc: AdAccessibilityService,
+        capSvc: ScreenCaptureService,
+        snap: ScreenSnapshot,
+        winClass: String,
+        playOverlay: Boolean,
+        settings: com.aiautoclicker.core.AppSettings,
+        aiKeyStore: com.aiautoclicker.ai.AiKeyStore,
+        aiLimiter: com.aiautoclicker.ai.AiRateLimiter,
+        now: Long,
+        initialW: Int,
+        initialH: Int
+    ): Long? {
+        // 1. Honor active Gemini-detected ad countdown timer — zero taps & zero API calls while waiting!
+        val waitUntil = aiWaitUntilMs
+        if (waitUntil > 0L && now < waitUntil) {
+            val remSec = ((waitUntil - now + 999L) / 1000L).coerceAtLeast(1L)
+            val adType = lastAiVerdict?.adType?.takeIf { it.isNotBlank() && it != "none" } ?: "ad"
+            RuntimeState.setAdDetectedActive(session != null)
+            setStatus("AI: $adType timer — waiting ${remSec}s", AutoSkipStatus.CANDIDATE_FOUND, source = "AI")
+            RuntimeState.setAiStatusSummary("AI timer: ${remSec}s left")
+            return 500L
+        }
+        val waitJustExpired = waitUntil > 0L && now >= waitUntil
+        if (waitJustExpired) {
+            aiWaitUntilMs = 0L
+        }
+
+        // 2. Capture one lightweight frame for screen-change comparison
+        val cap = capSvc.captureFrameInfo(hideOverlaysTemporarily = false) ?: return 400L
+        val triggeredByWindow = windowDirty
+        windowDirty = false
+
+        val sw = cap.realWidth.takeIf { it > 0 } ?: initialW
+        val sh = cap.realHeight.takeIf { it > 0 } ?: initialH
+        val bw = cap.bitmap.width
+        val bh = cap.bitmap.height
+        if (!Coords.aspectMatches(bw, bh, sw, sh)) {
+            cap.bitmap.recycle()
+            return 350L
+        }
+
+        val s: IntArray
+        try {
+            s = signature(cap.bitmap)
+            if (isBlank(s)) {
+                cap.bitmap.recycle()
+                if (!warnedBlank || now - lastBlankLogAt > 8000L) {
+                    DebugLog.add("AI Live Watch: blank/protected frame skipped")
+                    warnedBlank = true
+                    lastBlankLogAt = now
+                }
+                return 600L
+            }
+            warnedBlank = false
+
+            val prevSig = lastAiSig
+            val diff = prevSig?.let { sigDiff(s, it) } ?: 99f
+            val isFsSdk = AdContext.hasFullscreenSdkActivity(winClass)
+            val postTapCheck = session != null && lastAiTapAtMs > 0L && now - lastAiTapAtMs >= 800L
+
+            val shouldCall = triggeredByWindow || waitJustExpired || postTapCheck ||
+                isFsSdk && session == null ||
+                prevSig == null ||
+                diff >= 6.5f ||
+                (session != null && diff >= 4.0f)
+
+            if (!shouldCall) {
+                cap.bitmap.recycle()
+                if (session == null) {
+                    setStatus(
+                        if (isAutoGuardMode) "AI Live: Standby — watching" else "AI Live: Watching screen",
+                        AutoSkipStatus.SCANNING,
+                        source = "AI"
+                    )
+                }
+                return 400L
+            }
+
+            // 3. Enforce free-tier rate limits safely (prevents 429 deadlocks)
+            val wallNow = System.currentTimeMillis()
+            val gate = aiLimiter.canCall(
+                wallNow,
+                settings.aiMinCooldownSec,
+                aiKeyStore.getCallsToday(),
+                settings.aiDailyCallLimit
+            )
+            if (gate != null) {
+                cap.bitmap.recycle()
+                if (gate == "Cooldown") {
+                    setStatus("AI Live: Checking shortly...", AutoSkipStatus.SCANNING, source = "AI")
+                    return 350L
+                }
+                RuntimeState.setAiStatusSummary("AI paused: $gate")
+                DebugLog.add("AI Live Watch paused ($gate) — using fixed offline fallback")
+                return null
+            }
+
+            RuntimeState.setAiStatusSummary(
+                when {
+                    waitJustExpired -> "AI: Timer done — finding Skip/X"
+                    playOverlay -> "AI: Checking Play overlay"
+                    isFsSdk -> "AI: Ad activity detected"
+                    session != null -> "AI: Checking next ad stage"
+                    else -> "AI: Analyzing screen..."
+                }
+            )
+            setStatus("AI Live: Analyzing screen...", AutoSkipStatus.SCANNING, source = "AI")
+
+            val res = com.aiautoclicker.ai.GeminiVisionClient.analyzeAdScreen(
+                bitmap = cap.bitmap,
+                apiKey = aiKeyStore.getApiKey(),
+                modelId = settings.aiModelId
+            )
+            cap.bitmap.recycle()
+
+            when (res) {
+                is com.aiautoclicker.ai.AiCallResult.RateLimited -> {
+                    aiLimiter.markRateLimited(wallNow, res.retryAfterMs)
+                    RuntimeState.setAiStatusSummary("AI 429 — offline fallback (60s)")
+                    DebugLog.add("AI Live Watch 429: ${res.message}")
+                    return null
+                }
+                is com.aiautoclicker.ai.AiCallResult.Error -> {
+                    RuntimeState.setAiStatusSummary("AI err: ${res.message.take(36)}")
+                    DebugLog.add("AI Live Watch error: ${res.message}")
+                    lastAiSig = s
+                    return 1200L
+                }
+                is com.aiautoclicker.ai.AiCallResult.Success -> {
+                    val v = res.value
+                    aiKeyStore.recordCall()
+                    aiLimiter.markCalled(wallNow)
+                    lastAiSig = s
+                    lastAiVerdict = v
+                    lastAiTapAtMs = 0L
+
+                    // Case A: Normal app / quiz / embedded banner / standalone Play Store
+                    if (!v.isFullscreenAd) {
+                        val existing = session
+                        if (existing != null) {
+                            finishSession(existing)
+                        } else {
+                            RuntimeState.setAdDetectedActive(false)
+                            setStatus("AI Live: Normal app — watching", AutoSkipStatus.SCANNING, source = "AI")
+                        }
+                        RuntimeState.setAiStatusSummary("AI: Not an ad (${v.reason.take(34)})")
+                        DebugLog.add("AI LIVE: Normal screen (${v.reason})")
+                        return 450L
+                    }
+
+                    // Ensure active ad session & pause Auto Clicker in BOTH_AUTO mode
+                    val activeSession = session ?: Session(now).also {
+                        session = it
+                        adsDetected++
+                        hotUntil = now + 5000L
+                        RuntimeState.setAdDetectedActive(true)
+                        if (settings.runMode == com.aiautoclicker.core.AppRunMode.BOTH_AUTO && settings.autoSwitchOnAd) {
+                            scope.launch {
+                                runCatching { com.aiautoclicker.AiAutoClickerApp.instance.automationEngine.pauseForAd() }
+                            }
+                            DebugLog.add("AI LIVE AD CONFIRMED (${v.adType}) — pausing Auto Clicker")
+                        } else {
+                            DebugLog.add("AI LIVE AD CONFIRMED (${v.adType})")
+                        }
+                    }
+
+                    if (now - activeSession.startedAt > Prefs.timeoutSec * 1000L) {
+                        abortSession("timeout after ${Prefs.timeoutSec}s", now)
+                        return 800L
+                    }
+                    if (activeSession.taps >= Prefs.maxTaps) {
+                        abortSession("max taps (${Prefs.maxTaps}) reached", now)
+                        return 800L
+                    }
+
+                    // Case B: Countdown timer or video still running -> WAIT cleanly (zero taps!)
+                    if (v.countdownActive || v.action == "wait") {
+                        val waitSec = v.waitSeconds.coerceIn(2, 45)
+                        aiWaitUntilMs = SystemClock.elapsedRealtime() + waitSec * 1000L
+                        setStatus("AI: ${v.adType} timer — waiting ${waitSec}s", AutoSkipStatus.CANDIDATE_FOUND, source = "AI")
+                        RuntimeState.setAiStatusSummary("AI: ${v.adType} — wait ${waitSec}s")
+                        DebugLog.add("AI LIVE WAIT ${waitSec}s (${v.adType}): ${v.reason}")
+                        notifyChanged()
+                        return 500L
+                    }
+
+                    // Case C: Real unlocked Skip / Close / X button ready -> strict safety check & tap!
+                    val pt = v.toPixelPoint(sw, sh)
+                    if (v.action == "tap" && pt != null) {
+                        val tx = pt.first
+                        val ty = pt.second
+                        val half = (22 * App.instance.resources.displayMetrics.density).toInt().coerceAtLeast(18)
+                        val rect = Rect(
+                            (tx - half).coerceAtLeast(0),
+                            (ty - half).coerceAtLeast(0),
+                            (tx + half).coerceAtMost(sw - 1),
+                            (ty + half).coerceAtMost(sh - 1)
+                        )
+                        val badCoord = Coords.check(rect, tx, ty, sw, sh)
+                        val hitsOwnOverlay = RuntimeState.overlayExclusionRects.value.any { ov ->
+                            tx in (ov.left - 8)..(ov.right + 8) && ty in (ov.top - 8)..(ov.bottom + 8)
+                        }
+                        val hitsHardTrap = snap.forbidden.any { z -> z.contains(tx, ty) }
+                        // Note: for Play Store inline overlay `×`, DO NOT reject because of "Google Play" header text!
+                        val blockedByTrap = hitsHardTrap && v.adType != "play_overlay"
+
+                        if (badCoord != null || hitsOwnOverlay || blockedByTrap) {
+                            val why = when {
+                                badCoord != null -> badCoord
+                                hitsOwnOverlay -> "over Clicxy overlay"
+                                else -> "over forbidden trap button"
+                            }
+                            DebugLog.add("AI LIVE REFUSED tap '${v.label}' @($tx,$ty): $why")
+                            setStatus("AI: Rejected unsafe tap ($why)", AutoSkipStatus.REJECTED, source = "AI")
+                            return 800L
+                        }
+
+                        if (Prefs.testMode) {
+                            DebugLog.add("AI LIVE TEST — would tap '${v.label}' @($tx,$ty) [${v.adType}] — ${v.reason}")
+                            setStatus("TEST AI: '${v.label}' @($tx,$ty)", AutoSkipStatus.CANDIDATE_FOUND, v.confidence, PixelRect(rect.left, rect.top, rect.right, rect.bottom), "AI")
+                            return 1000L
+                        }
+
+                        val ok = svc.tap(tx, ty)
+                        val t = SystemClock.elapsedRealtime()
+                        if (ok) {
+                            taps++
+                            activeSession.taps++
+                            lastTapAt = t
+                            lastAiTapAtMs = t
+                            lastAiSig = null // Force fresh Gemini check on next stage (multi-skip!)
+                            aiWaitUntilMs = 0L
+                            hotUntil = t + 4500L
+                            DebugLog.add("AI LIVE TAP #$taps '${v.label}' @($tx,$ty) [${v.adType}] stage=${activeSession.taps} — ${v.reason}")
+                            RuntimeState.setAiStatusSummary("AI tapped '${v.label}' (stage ${activeSession.taps})")
+                            setStatus("AI tapped '${v.label}' (stage ${activeSession.taps})", AutoSkipStatus.TAPPED, v.confidence, PixelRect(rect.left, rect.top, rect.right, rect.bottom), "AI")
+                            notifyChanged()
+                            return 850L
+                        } else {
+                            DebugLog.add("AI LIVE TAP FAILED @($tx,$ty)")
+                            setStatus("AI tap failed", AutoSkipStatus.ERROR, source = "AI")
+                            return 600L
+                        }
+                    }
+
+                    // Action == "none" while still marked as ad -> check again gently
+                    setStatus("AI: Ad visible — waiting for Skip/X", AutoSkipStatus.CANDIDATE_FOUND, source = "AI")
+                    return 1200L
+                }
+            }
+        } catch (t: Throwable) {
+            runCatching { cap.bitmap.recycle() }
+            DebugLog.add("AI Live Watch error: ${t.javaClass.simpleName} ${t.message}")
+            return 1000L
+        }
+    }
+
     private fun matchCustomTemplates(
         bmp: Bitmap,
         scaleX: Float,
@@ -999,6 +1291,8 @@ object Engine {
         adConfirmCount = 0
         lastAiSig = null
         lastAiVerdict = null
+        aiWaitUntilMs = 0L
+        lastAiTapAtMs = 0L
         RuntimeState.setAdDetectedActive(false)
         history.clear()
         hotUntil = 0L
@@ -1017,6 +1311,8 @@ object Engine {
         adConfirmCount = 0
         lastAiSig = null
         lastAiVerdict = null
+        aiWaitUntilMs = 0L
+        lastAiTapAtMs = 0L
         RuntimeState.setAdDetectedActive(false)
         history.clear()
         cooldownUntil = now + 10_000L
