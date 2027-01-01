@@ -44,6 +44,16 @@ Each feature has its own master **ON / OFF switch** inside its dedicated screen 
 6. **Automation History** (`AutomationHistoryActivity`)
    - Logs timestamp, engine source, action, detection result, confidence, status, recovery attempt, and final result (capped at 500 entries for low memory).
    - Filter by status (**All / OK / Recovery / Failed**), **Export JSON**, and **Clear History**.
+7. **Accessibility Protection & In-App-Only Alerts** (`TaskCleanupService`, `AutomationNotifier`)
+   - Swiping Clicxy away from Recent Apps stops every engine, overlay, screen capture stream, and calls Android's `disableSelf()` so Accessibility turns OFF automatically until you re-enable it next launch.
+   - All app alerts, recovery warnings, and rule notifications stay strictly inside the app (**🔔** bell icon + dismissible top banner) instead of spamming Android's notification panel.
+   - Optional ON/OFF switch for **Accessibility Protection** inside **Recovery**.
+8. **Multiple Saved AI Smart Goals** (`MainActivity`, `AppRepository`)
+   - Save unlimited (up to 30) named AI Smart Goal presets (e.g., `"Gift Box"`, `"Add Bonus"`), switch between them in 1 tap, edit, or delete individually without overwriting your previous command.
+9. **Add Image Ref Inside OCR & Rules + 10-Language Switcher + Beginner Manual**
+   - **`+ Add Image Ref`** directly inside **OCR & Rules** (and fixed in **Dynamic Tracking**): pick a screenshot/image or capture the current screen, crop it, toggle ON/OFF, or delete right on screen.
+   - **Top-right Language Switcher (`🌐 EN`)**: switches per-app UI across 10 languages (`en`, `hi`, `es`, `pt`, `ar`, `id`, `bn`, `fr`, `ru`, `tr`) using `AppCompatDelegate.setApplicationLocales`.
+   - **Beginner-Friendly User Manual** (`OnboardingHelper`): rewritten 11-step guide explaining every feature in plain language (with **Skip** always visible and **`?`** to reopen anytime).
 
 ---
 
@@ -68,10 +78,10 @@ Push builds run automatically via GitHub Actions (**Actions** tab → latest suc
 
 ## 🔐 Permissions & Privacy
 
-- **Accessibility Service**: Used strictly for user-authorized automation gestures (tap, long press, swipe, Back/return) and UI inspection.
+- **Accessibility Service**: Used strictly for user-authorized automation gestures (tap, long press, swipe, Back/return) and UI inspection. Automatically turned OFF when you swipe Clicxy from Recent Apps.
 - **Display Over Other Apps**: Draws the floating menu, selection box, target markers, and bounding-box highlights.
 - **Screen Capture (`MediaProjection`)**: Analyzed in memory only for OCR, tracking, conditional rules, and ad detection — never secretly recorded.
-- **Notifications (`POST_NOTIFICATIONS`)**: Optional alerts for Error Recovery and Conditional Rule triggers.
+- **Notifications**: All app alerts, errors, and rule messages are **in-app only** (Clicxy does not prompt for `POST_NOTIFICATIONS`). Android OS strictly requires one silent `IMPORTANCE_MIN` service indicator while `MediaProjection` capture is active.
 - **Internet**: Used only if you explicitly enable optional Gemini AI with your own API key.
 - Clicxy blocks payment/UPI/OTP/password/system-chooser taps and avoids automating sensitive actions without explicit user confirmation.
 
@@ -80,7 +90,8 @@ Push builds run automatically via GitHub Actions (**Actions** tab → latest suc
 ## ⚠️ Known Android Platform Limitations
 
 1. **Silent gesture recording across other apps is blocked by Android security:** Non-system apps cannot intercept raw touch coordinates inside third-party apps. Use the floating **`+ Point`** tool to capture authorized coordinates or **Macro Studio → Add Action** to configure Long Press, Swipe, Wait Text, and Wait Image steps.
-2. **Offline OCR script coverage:** Bundled `com.google.mlkit:text-recognition:16.0.1` recognizes **Latin script offline** (English, Spanish, French, German, romanized text). Non-Latin scripts (e.g., Devanagari, Arabic, CJK) require additional ML Kit script dependencies.
-3. **Protected / `FLAG_SECURE` windows:** Banking, DRM video, and password screens return blank frames to `MediaProjection`, so OCR/visual tracking cannot inspect them (by Android OS design).
-4. **OEM background killers:** Some Android skins stop Accessibility services under aggressive battery optimization; disable battery optimization for Clicxy via **Battery Keep-Alive** on the home screen.
-5. **AI API quota:** Gemini AI calls require your own free Google AI Studio key and follow free-tier rate limits. Offline automation, tracking, macros, and conditional rules work without any API key.
+2. **Offline OCR script coverage:** Bundled `com.google.mlkit:text-recognition:16.0.1` recognizes **Latin script offline** (English, Spanish, French, German, romanized text). Non-Latin scripts (e.g., Devanagari, Arabic, CJK) require additional ML Kit script dependencies — or use **`+ Add Image Ref`** inside **OCR & Rules** to match visual buttons in any language.
+3. **Mandatory `MediaProjection` foreground indicator:** Android requires a foreground service notification while live screen capture is active (`ScreenCaptureService`). Clicxy sets this channel to `IMPORTANCE_MIN` / silent with no sound, vibration, or badge, and removes it immediately on Stop or swipe-from-Recents.
+4. **Protected / `FLAG_SECURE` windows:** Banking, DRM video, and password screens return blank frames to `MediaProjection`, so OCR/visual tracking cannot inspect them (by Android OS design).
+5. **OEM background killers & `onTaskRemoved`:** Some aggressive OEM skins kill or delay task-removal callbacks; hooking `TaskCleanupService`, `FloatingToolbarService`, `ScreenCaptureService`, and `AutoClickerAccessibilityService` covers standard Android launchers. Use **Battery Keep-Alive** on the home screen if your phone stops Accessibility while switching apps.
+6. **AI API quota:** Gemini AI calls require your own free Google AI Studio key and follow free-tier rate limits. Offline automation, tracking, macros, and conditional rules work without any API key.

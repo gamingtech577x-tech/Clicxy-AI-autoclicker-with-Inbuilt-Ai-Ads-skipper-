@@ -199,6 +199,12 @@ class FloatingToolbarService : Service() {
         repositionAllTapMarkers()
     }
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        com.aiautoclicker.service.TaskCleanupService.performCompleteShutdown(applicationContext)
+        stopSelf()
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onDestroy() {
         com.adskipper.universal.Engine.removeListener(adEngineListener)
         RuntimeState.unregisterOverlayVisibilityCallback(overlayVisibilityCallback)

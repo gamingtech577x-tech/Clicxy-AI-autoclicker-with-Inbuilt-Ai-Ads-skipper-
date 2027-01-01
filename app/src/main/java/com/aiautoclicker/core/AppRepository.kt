@@ -105,10 +105,18 @@ class AppRepository(context: Context) {
                 settingsSchemaVersion = 7
             )
         }
+        if (parsed.settingsSchemaVersion < 8) {
+            migrated = migrated.copy(
+                accessibilityProtectionEnabled = true,
+                languageCode = (parsed.languageCode as String?).orEmpty(),
+                settingsSchemaVersion = 8
+            )
+        }
         return migrated.copy(
             recoveryMaxRetries = migrated.recoveryMaxRetries.coerceIn(0, 10),
             recoveryRetryIntervalMs = migrated.recoveryRetryIntervalMs.coerceIn(250L, 10_000L),
-            recoveryMaxWaitMs = migrated.recoveryMaxWaitMs.coerceIn(2_000L, 120_000L)
+            recoveryMaxWaitMs = migrated.recoveryMaxWaitMs.coerceIn(2_000L, 120_000L),
+            languageCode = (migrated.languageCode as String?).orEmpty()
         )
     }
 
@@ -376,6 +384,55 @@ class AppRepository(context: Context) {
         prefs.edit().remove(KEY_HISTORY).apply()
     }
 
+    // ---------------- Multiple Saved AI Smart Goals ----------------
+
+    @Synchronized
+    fun loadAiSmartGoals(): List<com.aiautoclicker.automation.AiSmartGoal> {
+        val json = prefs.getString(KEY_AI_GOALS, null) ?: return emptyList()
+        val type = object : TypeToken<List<com.aiautoclicker.automation.AiSmartGoal>>() {}.type
+        return runCatching {
+            gson.fromJson<List<com.aiautoclicker.automation.AiSmartGoal>>(json, type) ?: emptyList()
+        }.getOrDefault(emptyList())
+    }
+
+    @Synchronized
+    fun saveAiSmartGoals(goals: List<com.aiautoclicker.automation.AiSmartGoal>) {
+        prefs.edit().putString(KEY_AI_GOALS, gson.toJson(goals.take(MAX_AI_GOALS))).apply()
+    }
+
+    @Synchronized
+    fun upsertAiSmartGoal(goal: com.aiautoclicker.automation.AiSmartGoal): List<com.aiautoclicker.automation.AiSmartGoal> {
+        val cleanName = goal.name.trim().ifBlank { goal.prompt.trim().take(24).ifBlank { "AI Goal" } }
+        val cleanPrompt = goal.prompt.trim()
+        if (cleanPrompt.isBlank()) return loadAiSmartGoals()
+        val list = loadAiSmartGoals().toMutableList()
+        val idx = list.indexOfFirst { it.id == goal.id }
+        val stamped = goal.copy(
+            name = cleanName,
+            prompt = cleanPrompt,
+            updatedAt = System.currentTimeMillis()
+        )
+        if (idx >= 0) {
+            list[idx] = stamped
+        } else {
+            list.add(0, stamped)
+        }
+        val capped = list.take(MAX_AI_GOALS)
+        saveAiSmartGoals(capped)
+        return capped
+    }
+
+    @Synchronized
+    fun deleteAiSmartGoal(goalId: String): List<com.aiautoclicker.automation.AiSmartGoal> {
+        val list = loadAiSmartGoals().filterNot { it.id == goalId }
+        saveAiSmartGoals(list)
+        val settings = loadSettings()
+        if (settings.activeAiGoalId == goalId) {
+            saveSettings(settings.copy(activeAiGoalId = null))
+        }
+        return list
+    }
+
     companion object {
         private const val PREFS_NAME = "ai_auto_clicker_prefs"
         private const val KEY_SETTINGS = "settings_json"
@@ -386,6 +443,8 @@ class AppRepository(context: Context) {
         private const val KEY_TRACKED_TARGETS = "tracked_targets_json"
         private const val KEY_AUTOMATION_RULES = "automation_rules_json"
         private const val KEY_HISTORY = "automation_history_json"
+        private const val KEY_AI_GOALS = "ai_smart_goals_json"
         private const val MAX_HISTORY_ITEMS = 500
+        private const val MAX_AI_GOALS = 30
     }
 }

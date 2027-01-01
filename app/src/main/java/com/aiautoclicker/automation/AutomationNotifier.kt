@@ -1,57 +1,30 @@
 package com.aiautoclicker.automation
 
-import android.Manifest
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Build
-import androidx.core.app.NotificationCompat
-import androidx.core.content.ContextCompat
-import com.aiautoclicker.R
-import com.aiautoclicker.ui.MainActivity
+import android.os.Handler
+import android.os.Looper
+import android.widget.Toast
+import com.aiautoclicker.core.RuntimeState
 
 /**
- * Lightweight notification helper for Error Recovery alerts and Conditional Rule notifications.
- * Gracefully no-ops if POST_NOTIFICATIONS is not granted on Android 13+.
+ * In-app-only notification dispatcher.
+ * NEVER posts app alerts, errors, or rule notifications to Android's system notification panel!
+ * Instead publishes them to [RuntimeState.inAppAlerts] (shown in the sleek in-app banner & alert log)
+ * plus a short subtle toast when appropriate.
  */
 object AutomationNotifier {
-    private const val CHANNEL_ID = "clicxy_automation_alerts"
-    private const val CHANNEL_NAME = "Automation Alerts"
+    private val mainHandler = Handler(Looper.getMainLooper())
 
-    fun notify(context: Context, title: String, message: String, notifId: Int = 2001) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val ok = ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.POST_NOTIFICATIONS
-            ) == PackageManager.PERMISSION_GRANTED
-            if (!ok) return
-        }
-        val mgr = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val ch = NotificationChannel(
-                CHANNEL_ID,
-                CHANNEL_NAME,
-                NotificationManager.IMPORTANCE_DEFAULT
-            ).apply { description = "Alerts from Smart OCR Rules, Tracking, and Error Recovery" }
-            mgr.createNotificationChannel(ch)
-        }
-        val openIntent = PendingIntent.getActivity(
-            context,
-            notifId,
-            Intent(context, MainActivity::class.java),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+    fun notify(context: Context, title: String, message: String, @Suppress("UNUSED_PARAMETER") notifId: Int = 2001) {
+        val alert = InAppAlert(
+            title = title.take(60),
+            message = message.take(220)
         )
-        val n = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_area)
-            .setContentTitle(title)
-            .setContentText(message)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(message))
-            .setAutoCancel(true)
-            .setContentIntent(openIntent)
-            .build()
-        runCatching { mgr.notify(notifId, n) }
+        RuntimeState.postInAppAlert(alert)
+        mainHandler.post {
+            runCatching {
+                Toast.makeText(context.applicationContext, "$title: $message", Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 }

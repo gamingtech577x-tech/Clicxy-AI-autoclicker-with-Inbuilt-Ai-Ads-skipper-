@@ -14,8 +14,9 @@ import com.aiautoclicker.util.DisplayHelper
 import com.aiautoclicker.util.UiEffects
 
 /**
- * Interactive Welcome & Full Feature Tutorial for Clicxy.
- * Covers every feature and practical workflow with an always-visible Skip button.
+ * Beginner-friendly Interactive User Manual for Clicxy-AI-autoclicker.
+ * Written in plain, everyday words so even a first-time user can master every feature.
+ * Always keeps a Skip button visible and can be reopened anytime from '?' in the header.
  */
 class OnboardingHelper(
     private val overlay: View,
@@ -35,85 +36,133 @@ class OnboardingHelper(
         TutorialStep(
             badge = "WELCOME",
             iconRes = R.drawable.ic_launcher_fg,
-            title = "Welcome to Clicxy",
-            summary = "Your all-in-one automation & ad-guard studio in Dark Black & Sky Blue glass — built to be fast, smart, and effortless.",
+            title = "Welcome to Clicxy!",
+            summary = "Clicxy taps buttons for you, plays repeatable routines, and skips ads automatically. This short guide explains every button in simple words — or tap Skip anytime.",
             bullets = listOf(
-                "Auto Clicker" to "OCR text matching, fixed tap points, and multi-step macros.",
-                "Smart Ad Skipper" to "Closes video, multi-step, and Play Store overlay ads automatically.",
-                "Free Gemini AI" to "Optional AI vision & plain-English macro creator (₹0 free tier).",
-                "One Unified App" to "Everything shares one screen capture and one Accessibility service."
+                "What it can do" to "Auto-click words, saved spots, or icons — and skip annoying video or overlay ads.",
+                "Pick Your Language" to "Tap the '🌐 EN' button in the top-right corner of the home screen to switch between 10 languages.",
+                "Quiet Alerts (In-App Only)" to "Clicxy does not fill your phone's notification bar with popups. All alerts appear in the bell icon (🔔) inside the app.",
+                "Every Tool Has ON/OFF" to "Turn on only the tools you actually want — keep everything else switched off."
             )
         ),
         TutorialStep(
-            badge = "STEP 1 • SETUP",
+            badge = "STEP 1 • STARTUP",
             iconRes = R.drawable.ic_accessibility,
-            title = "Quick Permission Setup",
-            summary = "Use the 4-chip status strip at the top of the home screen to get blue lights in under a minute.",
+            title = "Turn On 3 Simple Permissions",
+            summary = "Before Clicxy can tap or read the screen, look at the 4 small boxes at the top of the home screen and turn them green:",
             bullets = listOf(
-                "Access" to "Tap to open Accessibility Settings and enable 'Clicxy' under Installed apps.",
-                "Overlay" to "Allows the floating menu, tap markers, and Ad Monitor over other apps.",
-                "Capture" to "Shares one local screen stream for OCR, Ad Skip, and optional AI.",
-                "Battery Keep-Alive" to "Disables battery throttling so Clicxy doesn't stop in the background."
+                "1. Access (Accessibility)" to "Tap 'Access' → open Installed Apps → turn ON 'Clicxy-AI-autoclicker'. This lets Clicxy tap buttons for you.",
+                "2. Overlay" to "Tap 'Overlay' → allow 'Display over other apps'. This shows the tiny floating control bar on top of games or apps.",
+                "3. Capture" to "Tap 'Capture' → press 'Start Now' when asked. Clicxy reads your screen on your phone only — nothing is uploaded.",
+                "Battery Keep-Alive" to "Tap this once so your phone does not put Clicxy to sleep while you are using another app."
             )
         ),
         TutorialStep(
-            badge = "STEP 2 • AD-GUARD",
+            badge = "STEP 2 • SAFETY",
+            iconRes = R.drawable.ic_accessibility,
+            title = "Accessibility Protection & Full Close",
+            summary = "Clicxy is built to stop immediately when you close it or when something changes unexpectedly.",
+            bullets = listOf(
+                "Close From Recent Apps = Full Stop" to "When you swipe Clicxy away from your phone's Recent Apps list, every clicker, overlay, screen capture, AND Accessibility automatically turns OFF.",
+                "Next Time You Open Clicxy" to "Just turn Accessibility back ON before starting a new session. Pressing the Home button keeps Clicxy running normally while you play.",
+                "If Accessibility Turns Off" to "All taps stop right away and Clicxy shows a warning inside the app (🔔). You can turn this protection ON/OFF inside Recovery.",
+                "Privacy Block" to "Clicxy refuses to tap passwords, UPI, banking, or payment screens automatically."
+            )
+        ),
+        TutorialStep(
+            badge = "STEP 3 • AD SKIPPER",
             iconRes = R.drawable.ic_skip,
-            title = "3-Way Run Mode & Auto-Return",
-            summary = "Pick how Clicxy behaves under the Modes card — zero conflicts between clicking and ad skipping.",
+            title = "Choose Your Run Mode",
+            summary = "In the middle card, pick one of the 3 buttons so the Clicker and Ad Skipper never fight each other:",
             bullets = listOf(
-                "Clicker Only" to "Runs auto-clicking/macros only; Ad Skipper stays completely off.",
-                "Skipper Only" to "Watches quietly and skips ads automatically without auto-clicking.",
-                "Both (Auto-Switch)" to "Clicker runs normally. When an ad appears, clicking pauses, Ad Skipper closes it, and clicking resumes!",
-                "Play Store Guard" to "If an ad sends you to the Play Store, Clicxy automatically presses Back or returns to your app."
+                "Clicker Only" to "Only taps buttons or runs your macro. The Ad Skipper stays completely off.",
+                "Skipper Only" to "Only watches for ads and closes them (even multi-step and Play Store overlay ads).",
+                "Both (Auto-Switch)" to "Best for most apps! Your clicker runs normally — the moment an ad shows up, clicking pauses, the Ad Skipper closes the ad, and clicking resumes.",
+                "Play Store Return" to "If an ad accidentally opens the Play Store, Clicxy automatically goes back to your app."
             )
         ),
         TutorialStep(
-            badge = "STEP 3 • ENGINES",
+            badge = "STEP 4 • CLICKING",
             iconRes = R.drawable.ic_area,
-            title = "Smart Clicking Engines",
-            summary = "Switch between 3 precision engines depending on the app or game you are automating.",
+            title = "3 Easy Clicking Styles",
+            summary = "Pick how Clicxy should decide what to tap:",
             bullets = listOf(
-                "OCR Match" to "Draw a Target Area with 'Select Area' and set text to tap whenever it appears.",
-                "Macro Mode" to "Record or build ordered tap/swipe/wait loops. Every fixed tap point has a red × button to remove anytime.",
-                "AI Smart Click" to "Give a goal (e.g. 'Tap Claim') — Clicxy finds it fast using Gemini Vision.",
-                "Fast-Tap Cache" to "Static repeating buttons ('Next', 'OK', 'Claim') are cached locally so repeat taps happen in ~150ms with zero API delay!"
+                "OCR (Find Words)" to "Tap 'Select Area', drag the 4 corners around a button, type the word (like 'Next'), and Clicxy taps whenever that word appears.",
+                "Macro (Saved Steps)" to "Tap fixed spots, long-press, swipe, or wait in exact order. Every spot on screen has a red × button if you want to remove it.",
+                "AI Smart (Understand Screen)" to "Tell Clicxy what you want in plain words — for example, 'Tap Add Bonus' or 'Tap the Gift Box'.",
+                "Fast-Tap Speed" to "Once Clicxy finds a repeating button, it remembers its spot locally so future taps happen fast without waiting for AI!"
             )
         ),
         TutorialStep(
-            badge = "STEP 4 • FREE AI",
+            badge = "STEP 5 • AI GOALS",
             iconRes = R.drawable.ic_macro,
-            title = "Free AI Vision & Macro Creator",
-            summary = "Clicxy uses Google AI Studio's free tier (no card required). AI is only called when offline detection is unsure.",
+            title = "Save Multiple AI Smart Goals",
+            summary = "You no longer need to erase one AI command just to write another! Save as many presets as you like.",
             bullets = listOf(
-                "Setup Key" to "Get a free key at aistudio.google.com, paste it in Settings → Free AI Vision, and tap Test.",
-                "Offline-First Ads" to "Normal ads skip instantly offline with 0 AI calls. Gemini only verifies tricky or Play Store overlay ads.",
-                "AI Macro Creator" to "Open Macro Settings → AI Create, type what you want in plain English, and Clicxy generates the macro.",
-                "Speed Control" to "Adjust AI cooldown down to 1s (fastest) and set a daily free-tier safety limit in Settings."
+                "How to Save a Goal" to "Select 'AI Smart', type your command in the box, then tap '+ Save Goal' and give it a short name like 'Gift Box' or 'Add Bonus'.",
+                "Switch in 1 Tap" to "Your saved list appears right below the box. Tap any saved goal to activate it right away (the active one lights up blue).",
+                "Edit or Delete" to "Tap the pencil icon to rename or change a goal, or the trash icon to delete just that one goal.",
+                "Free AI Key (Optional)" to "Get a free Gemini key at aistudio.google.com, paste it in Settings → Free AI Vision, and tap Test. Normal ads still skip offline with 0 AI calls!"
             )
         ),
         TutorialStep(
-            badge = "STEP 5 • OVERLAY",
+            badge = "STEP 6 • SMART AUTO",
+            iconRes = R.drawable.ic_play,
+            title = "Smart Automation (Plain English)",
+            summary = "Open 'Smart Auto' in the Smart Automation Hub to build a multi-step job just by typing a sentence.",
+            bullets = listOf(
+                "Example Sentence" to "\"When the Next button appears, click it and wait until Done appears. Repeat 3 times.\"",
+                "Preview First" to "Clicxy turns your sentence into clear steps (Monitor → Detect → Verify → Click → Wait). It never runs blindly!",
+                "Edit Any Step" to "Change text, timing, or remove a step before running — or tap 'Save as Macro' to reuse it anytime.",
+                "No Paid API Needed" to "A built-in offline parser handles common sentences right on your phone without internet."
+            )
+        ),
+        TutorialStep(
+            badge = "STEP 7 • TRACKING",
+            iconRes = R.drawable.ic_area,
+            title = "Dynamic Tracking (Moving Buttons)",
+            summary = "Open 'Tracking' when a button moves around the screen or changes place after scrolling.",
+            bullets = listOf(
+                "Tracks by Look or Text" to "Save a button using OCR text, AI Vision, a cropped image, or a manual box — Clicxy follows it if it moves.",
+                "Shows Live Boxes & Score" to "While active, Clicxy draws a boundary box around what it found and shows how sure it is.",
+                "Safe When Two Look Alike" to "If two identical buttons appear on screen, Clicxy pauses and asks you which one to tap instead of guessing.",
+                "Turn ON/OFF Anytime" to "Use the switch at the top of Tracking (or the ON/OFF button inside the Hub)."
+            )
+        ),
+        TutorialStep(
+            badge = "STEP 8 • MACROS",
+            iconRes = R.drawable.ic_macro,
+            title = "Macro Studio (Step Builder)",
+            summary = "Open 'Macro Studio' to create, reorder, copy, or share complete step-by-step routines.",
+            bullets = listOf(
+                "Step Types" to "Supports Tap, Long Press, Swipe, Wait/Delay, Wait for Text, and Wait for Image.",
+                "Easy Editing" to "Edit, duplicate, delete, or move steps up/down anytime. Choose Run Once, Repeat N Times, or Loop Forever.",
+                "Pause, Resume & Progress" to "See which step is running live. If a required target cannot be found, the macro stops safely instead of tapping randomly.",
+                "Import & Export" to "Save your macros as JSON files to back them up or share them with another phone."
+            )
+        ),
+        TutorialStep(
+            badge = "STEP 9 • OCR & REFS",
+            iconRes = R.drawable.ic_skip,
+            title = "OCR & Rules + Add Image Ref",
+            summary = "Open 'OCR & Rules' to make smart 'IF this happens → THEN do that' rules using words OR pictures.",
+            bullets = listOf(
+                "Add Image Ref Button" to "Tap '+ Add Image Ref' right inside OCR & Rules to crop any button, icon, or symbol — great for games or non-English apps!",
+                "Manage Saved Pictures" to "Every saved image appears with a small preview, an ON/OFF switch, and a Delete button.",
+                "Create IF / THEN Rules" to "IF text appears, disappears, changes, an image is spotted, or the screen stays still → THEN tap, run a macro, pause, stop, or alert you.",
+                "Offline Text Note" to "Built-in text reading works offline for English & Latin letters. For symbols or other scripts, use '+ Add Image Ref'."
+            )
+        ),
+        TutorialStep(
+            badge = "STEP 10 • RECOVERY",
             iconRes = R.drawable.ic_settings,
-            title = "Floating Menu & Ad Monitor",
-            summary = "Tap 'Enable Menu' to bring up the sleek frosted sky-blue toolbar — compact, resizable, and animated.",
+            title = "Error Recovery, History & Floating Bar",
+            summary = "Everything stays under your control with clear logs and a tiny resizable floating bar.",
             bullets = listOf(
-                "Hide & Unhide" to "Tap Hide to smoothly collapse into a glowing sky-blue bubble; tap the bubble to spring-expand back.",
-                "Resize & Layouts" to "Tap 1C / 2C / 3C / RW to switch layouts, or drag the ◢ corner to resize (60%–145%).",
-                "Reorder Buttons" to "Long-press any toolbar button and drag it to swap slots however you like.",
-                "AD MONITOR" to "Drag/collapse the live status card anytime. Quick buttons: SKIP, TEST, PAUSE, and LOG."
-            )
-        ),
-        TutorialStep(
-            badge = "ALL SET",
-            iconRes = R.drawable.ic_check,
-            title = "You're Ready to Start!",
-            summary = "Follow this quick 3-step loop whenever you launch an app or game:",
-            bullets = listOf(
-                "1. Choose Mode" to "Select Clicker Only, Skipper Only, or Both (Auto-Switch).",
-                "2. Tap Enable Menu" to "The floating menu stays tucked neatly out of your way until you tap Play.",
-                "3. Need Help Later?" to "Tap the '?' button in the top-right header (or inside Settings) anytime to replay this guide.",
-                "Privacy First" to "Banking, UPI, OTP, password, and Settings screens are blocked from AI & taps."
+                "Error Recovery" to "Set how many times Clicxy may retry if a button disappears or an app loads slowly. Turn on Auto-Pause so it never clicks wildly.",
+                "History Log" to "Open 'History' to see every tap, match score, recovery try, and final result with timestamps. Clear logs anytime.",
+                "Floating Bar Controls" to "Tap 'Enable Menu' → tap Hide to shrink it into a floating bubble, drag ◢ to resize (60%–145%), tap 1C/2C/3C/RW to change shape, or drag buttons to reorder.",
+                "Reopen This Manual" to "Tap the '?' button in the top-right corner anytime you need a refresher. You're all set!"
             )
         )
     )
@@ -243,9 +292,9 @@ class OnboardingHelper(
         }
 
         dotsBox.removeAllViews()
-        val dotSize = DisplayHelper.dpToPx(ctx, 7f)
-        val activeW = DisplayHelper.dpToPx(ctx, 22f)
-        val margin = DisplayHelper.dpToPx(ctx, 4f)
+        val dotSize = DisplayHelper.dpToPx(ctx, 6f)
+        val activeW = DisplayHelper.dpToPx(ctx, 18f)
+        val margin = DisplayHelper.dpToPx(ctx, 3f)
         val bright = ContextCompat.getColor(ctx, R.color.gold_bright)
         val dim = ContextCompat.getColor(ctx, R.color.border_subtle)
         for (i in steps.indices) {

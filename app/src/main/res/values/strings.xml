@@ -1,15 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Clicxy-AI-autoclicker</string>
+    <string name="app_subtitle">AI Clicker • Macros • Smart Ad Skip</string>
     <string name="uas_title">Universal Ad Skipper</string>
     <string name="universal_ad_skipper">Universal Ad Skipper</string>
     <string name="accessibility_service_description">Performs user-authorized taps, OCR matching, macros, Auto Skip, and Universal Ad Skipper detection. Does not collect or transmit screen data.</string>
 
     <!-- Status -->
     <string name="status_accessibility">Accessibility</string>
+    <string name="status_access_short">Access</string>
     <string name="status_overlay">Overlay</string>
     <string name="status_capture">Screen Capture</string>
-    <string name="status_automation">Automation</string>
+    <string name="status_capture_short">Capture</string>
+    <string name="status_automation">Engine</string>
     <string name="status_connected">Connected</string>
     <string name="status_disconnected">Disconnected</string>
     <string name="status_granted">Granted</string>
@@ -19,6 +22,10 @@
     <string name="status_stopped">Stopped</string>
     <string name="status_running">Running</string>
     <string name="status_paused">Paused</string>
+    <string name="status_on">On</string>
+    <string name="status_off">Off</string>
+    <string name="status_binding">Binding</string>
+    <string name="status_ok">OK</string>
 
     <!-- Main controls -->
     <string name="enable_menu">Enable Menu</string>
@@ -29,6 +36,60 @@
     <string name="auto_skip_title">Auto Skip</string>
     <string name="crop_reference_title">Mark Reference Button</string>
     <string name="open_accessibility_settings">Open Accessibility Settings</string>
+    <string name="battery_keep_alive">Battery Keep-Alive</string>
+    <string name="battery_ok">Battery: OK</string>
+
+    <!-- Run modes & Click Engines -->
+    <string name="run_mode_clicker_only">Run Mode: Auto Clicker Only (Skipper OFF)</string>
+    <string name="run_mode_skipper_only">Run Mode: Ad Skipper Only (Clicker OFF)</string>
+    <string name="run_mode_both_auto">Run Mode: Both (Auto-Switch on Ad)</string>
+    <string name="btn_clicker_only">Clicker Only</string>
+    <string name="btn_skipper_only">Skipper Only</string>
+    <string name="btn_both_auto">Both (Auto)</string>
+    <string name="click_engine_label">Click Engine</string>
+    <string name="mode_ocr">OCR</string>
+    <string name="mode_macro">Macro</string>
+    <string name="mode_ai_smart">AI Smart</string>
+
+    <!-- AI Smart Goals (Multiple Saved) -->
+    <string name="ai_goal_title">⚡ AI Goal (Fast + Cached)</string>
+    <string name="ai_goal_hint">e.g. Tap Next or match target number</string>
+    <string name="ai_goal_save_preset">+ Save Goal</string>
+    <string name="ai_goal_saved_title">Saved AI Goals</string>
+    <string name="ai_goal_empty">No saved AI goals yet. Type one above and tap \"+ Save Goal\".</string>
+    <string name="ai_goal_name_hint">Goal name (e.g. Gift Box, Add Bonus)</string>
+    <string name="ai_goal_calls_today">%1$d/%2$d today</string>
+
+    <!-- Smart Automation Hub -->
+    <string name="hub_title">SMART AUTOMATION HUB</string>
+    <string name="hub_smart_auto">Smart Auto</string>
+    <string name="hub_tracking">Tracking</string>
+    <string name="hub_macro_studio">Macro Studio</string>
+    <string name="hub_ocr_rules">OCR &amp; Rules</string>
+    <string name="hub_recovery">Recovery</string>
+    <string name="hub_history">History</string>
+    <string name="hub_on_off">ON/OFF</string>
+    <string name="sw_nl_auto">Natural Language Automation</string>
+    <string name="sw_tracking">Dynamic Element Tracking</string>
+    <string name="sw_macro">Advanced Macro Studio</string>
+    <string name="sw_ocr_rules">Smart OCR &amp; Conditional Rules</string>
+    <string name="sw_recovery">AI Error Recovery Engine</string>
+    <string name="sw_history">Automation History Logging</string>
+
+    <!-- Language & In-App Alerts -->
+    <string name="btn_language">Language</string>
+    <string name="select_language_title">Choose Language</string>
+    <string name="alerts_title">In-App Alerts</string>
+    <string name="alerts_empty">No alerts yet. All app alerts stay inside Clicxy — never in your phone notification panel.</string>
+    <string name="alerts_clear">Clear All</string>
+    <string name="alerts_dismiss">Dismiss</string>
+    <string name="acc_protection_title">Accessibility Protection</string>
+    <string name="acc_protection_stopped_msg">Accessibility turned off — all taps &amp; automation stopped safely.</string>
+    <string name="acc_protection_desc">Stops all taps &amp; shows an in-app alert if Accessibility turns off. Swiping Clicxy from Recent Apps stops everything and turns Accessibility OFF automatically.</string>
+    <string name="in_app_error_alerts_label">In-app error alerts (no phone panel notifications)</string>
+    <string name="ocr_add_image_ref">+ Add Image Ref</string>
+    <string name="ocr_saved_image_refs">SAVED IMAGE REFERENCES</string>
+    <string name="ocr_no_image_refs">No image references saved yet. Tap \"+ Add Image Ref\" to crop a button or icon.</string>
 
     <!-- Toolbar labels -->
     <string name="tb_play">Play</string>
@@ -44,6 +105,8 @@
 
     <!-- Sections -->
     <string name="saved_areas_title">Saved Target Areas</string>
+    <string name="saved_areas_empty">No saved areas yet. Tap Select Area to add one.</string>
+    <string name="saved_count">%1$d saved</string>
     <string name="diagnostics_title">Live Diagnostics</string>
     <string name="save">Save</string>
     <string name="cancel">Cancel</string>
@@ -53,7 +116,7 @@
     <string name="add">Add</string>
     <string name="close">Close</string>
 
-    <!-- Notifications -->
+    <!-- Foreground capture service notice (OS-required silent minimum channel) -->
     <string name="capture_notif_channel">Screen Capture Service</string>
     <string name="capture_notif_title">Clicxy-AI-autoclicker Capture Active</string>
     <string name="capture_notif_text">Processing frames on-device only. Tap Stop to release capture.</string>

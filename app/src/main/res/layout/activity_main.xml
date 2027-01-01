@@ -25,81 +25,184 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:background="@drawable/bg_card"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
+            android:orientation="vertical"
             android:paddingHorizontal="12dp"
             android:paddingVertical="10dp"
-            android:layout_marginBottom="12dp">
-
-            <ImageView
-                android:layout_width="40dp"
-                android:layout_height="40dp"
-                android:src="@mipmap/ic_launcher"
-                android:contentDescription="@string/app_name" />
+            android:layout_marginBottom="10dp">
 
             <LinearLayout
-                android:layout_width="0dp"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:layout_marginStart="10dp"
-                android:orientation="vertical">
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageView
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:src="@mipmap/ic_launcher"
+                    android:contentDescription="@string/app_name" />
 
                 <TextView
                     android:id="@+id/tvBrandTitle"
-                    android:layout_width="wrap_content"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginStart="9dp"
+                    android:layout_marginEnd="6dp"
                     android:text="@string/app_name"
                     android:textColor="@color/gold_bright"
-                    android:textSize="15.5sp"
+                    android:textSize="14.5sp"
                     android:textStyle="bold"
                     android:maxLines="1"
                     android:ellipsize="end"
-                    android:letterSpacing="0.02"
+                    android:letterSpacing="0.01"
                     android:shadowColor="@color/accent_glow_strong"
                     android:shadowDx="0"
                     android:shadowDy="0"
                     android:shadowRadius="14" />
 
+                <!-- Top-Right Language Switcher Button -->
+                <TextView
+                    android:id="@+id/btnLanguage"
+                    android:layout_width="wrap_content"
+                    android:layout_height="30dp"
+                    android:layout_marginEnd="5dp"
+                    android:background="@drawable/bg_btn_icon_glass"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:paddingHorizontal="8dp"
+                    android:text="🌐 EN"
+                    android:textColor="@color/teal_bright"
+                    android:textSize="10.5sp"
+                    android:textStyle="bold"
+                    android:contentDescription="@string/btn_language" />
+
+                <!-- Top-Right In-App Alerts Bell Button -->
+                <TextView
+                    android:id="@+id/btnAlerts"
+                    android:layout_width="wrap_content"
+                    android:minWidth="30dp"
+                    android:layout_height="30dp"
+                    android:layout_marginEnd="5dp"
+                    android:background="@drawable/bg_btn_icon_glass"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:paddingHorizontal="6dp"
+                    android:text="🔔"
+                    android:textColor="@color/gold_bright"
+                    android:textSize="12sp"
+                    android:textStyle="bold"
+                    android:contentDescription="@string/alerts_title" />
+
+                <TextView
+                    android:id="@+id/btnOpenTutorial"
+                    android:layout_width="30dp"
+                    android:layout_height="30dp"
+                    android:background="@drawable/bg_btn_icon_glass"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:text="?"
+                    android:textColor="@color/gold_bright"
+                    android:textSize="14.5sp"
+                    android:textStyle="bold"
+                    android:contentDescription="Open tutorial" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="5dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
                 <TextView
                     android:id="@+id/tvSubtitle"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/app_subtitle"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="10.5sp"
+                    android:maxLines="1"
+                    android:ellipsize="end" />
+
+                <TextView
+                    android:id="@+id/tvStatePill"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="AI Clicker • Macros • Smart Ad Skip"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/bg_pill_teal"
+                    android:paddingHorizontal="11dp"
+                    android:paddingVertical="4dp"
+                    android:text="@string/status_stopped"
+                    android:textColor="@color/gold_bright"
+                    android:textSize="10sp"
+                    android:textStyle="bold"
+                    android:letterSpacing="0.06"
+                    android:shadowColor="@color/accent_glow_pill"
+                    android:shadowDx="0"
+                    android:shadowDy="0"
+                    android:shadowRadius="10" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- In-App Only Alert Banner (zero notifications in phone panel) -->
+        <LinearLayout
+            android:id="@+id/cardInAppAlert"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="10dp"
+            android:background="@drawable/bg_card"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="9dp"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/tvInAppAlertTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/acc_protection_title"
+                    android:textColor="@color/gold_bright"
+                    android:textSize="11.5sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvInAppAlertMessage"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="1dp"
                     android:textColor="@color/text_secondary"
-                    android:textSize="10.5sp" />
+                    android:textSize="10.5sp"
+                    android:maxLines="2"
+                    android:ellipsize="end" />
             </LinearLayout>
 
             <TextView
-                android:id="@+id/btnOpenTutorial"
-                android:layout_width="32dp"
-                android:layout_height="32dp"
-                android:layout_marginEnd="8dp"
+                android:id="@+id/btnDismissInAppAlert"
+                android:layout_width="28dp"
+                android:layout_height="28dp"
+                android:layout_marginStart="8dp"
                 android:background="@drawable/bg_btn_icon_glass"
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center"
-                android:text="?"
-                android:textColor="@color/gold_bright"
-                android:textSize="15sp"
-                android:textStyle="bold"
-                android:contentDescription="Open tutorial" />
-
-            <TextView
-                android:id="@+id/tvStatePill"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:background="@drawable/bg_pill_teal"
-                android:paddingHorizontal="11dp"
-                android:paddingVertical="5dp"
-                android:text="STOPPED"
-                android:textColor="@color/gold_bright"
-                android:textSize="10sp"
-                android:textStyle="bold"
-                android:letterSpacing="0.06"
-                android:shadowColor="@color/accent_glow_pill"
-                android:shadowDx="0"
-                android:shadowDy="0"
-                android:shadowRadius="10" />
+                android:text="×"
+                android:textColor="@color/text_primary"
+                android:textSize="14sp"
+                android:textStyle="bold" />
         </LinearLayout>
 
         <!-- Clean 1-Row Status & Permissions Strip -->
@@ -125,7 +228,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Access"
+                    android:text="@string/status_access_short"
                     android:textColor="@color/text_muted"
                     android:textSize="10sp" />
 
@@ -136,7 +239,7 @@
                     android:layout_marginTop="2dp"
                     android:singleLine="true"
                     android:ellipsize="end"
-                    android:text="Off"
+                    android:text="@string/status_off"
                     android:textColor="@color/status_error"
                     android:textSize="11.5sp"
                     android:textStyle="bold" />
@@ -157,7 +260,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Overlay"
+                    android:text="@string/status_overlay"
                     android:textColor="@color/text_muted"
                     android:textSize="10sp" />
 
@@ -167,7 +270,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
                     android:singleLine="true"
-                    android:text="Missing"
+                    android:text="@string/status_missing"
                     android:textColor="@color/status_warn"
                     android:textSize="11.5sp"
                     android:textStyle="bold" />
@@ -188,7 +291,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Capture"
+                    android:text="@string/status_capture_short"
                     android:textColor="@color/text_muted"
                     android:textSize="10sp" />
 
@@ -198,7 +301,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
                     android:singleLine="true"
-                    android:text="Inactive"
+                    android:text="@string/status_inactive"
                     android:textColor="@color/text_muted"
                     android:textSize="11.5sp"
                     android:textStyle="bold" />
@@ -219,7 +322,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Engine"
+                    android:text="@string/status_automation"
                     android:textColor="@color/text_muted"
                     android:textSize="10sp" />
 
@@ -229,7 +332,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
                     android:singleLine="true"
-                    android:text="Stopped"
+                    android:text="@string/status_stopped"
                     android:textColor="@color/text_primary"
                     android:textSize="11.5sp"
                     android:textStyle="bold" />
@@ -393,7 +496,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="6dp"
-                android:text="Run Mode: Both (Auto-Switch on Ad)"
+                android:text="@string/run_mode_both_auto"
                 android:textColor="@color/gold_bright"
                 android:textSize="11.5sp"
                 android:textStyle="bold"
@@ -416,7 +519,7 @@
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
                     android:paddingHorizontal="2dp"
-                    android:text="Clicker Only"
+                    android:text="@string/btn_clicker_only"
                     android:textSize="10.5sp"
                     app:cornerRadius="9dp" />
 
@@ -430,7 +533,7 @@
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
                     android:paddingHorizontal="2dp"
-                    android:text="Skipper Only"
+                    android:text="@string/btn_skipper_only"
                     android:textSize="10.5sp"
                     app:cornerRadius="9dp" />
 
@@ -444,7 +547,7 @@
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
                     android:paddingHorizontal="2dp"
-                    android:text="Both (Auto)"
+                    android:text="@string/btn_both_auto"
                     android:textSize="10.5sp"
                     app:cornerRadius="9dp" />
             </LinearLayout>
@@ -453,7 +556,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="6dp"
-                android:text="Click Engine"
+                android:text="@string/click_engine_label"
                 android:textColor="@color/text_secondary"
                 android:textSize="11sp" />
 
@@ -472,7 +575,7 @@
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
                     android:paddingHorizontal="2dp"
-                    android:text="OCR"
+                    android:text="@string/mode_ocr"
                     android:textSize="11sp"
                     app:cornerRadius="9dp" />
 
@@ -486,7 +589,7 @@
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
                     android:paddingHorizontal="2dp"
-                    android:text="Macro"
+                    android:text="@string/mode_macro"
                     android:textSize="11sp"
                     app:cornerRadius="9dp" />
 
@@ -500,12 +603,12 @@
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
                     android:paddingHorizontal="2dp"
-                    android:text="AI Smart"
+                    android:text="@string/mode_ai_smart"
                     android:textSize="11sp"
                     app:cornerRadius="9dp" />
             </LinearLayout>
 
-            <!-- Collapsible AI Smart Click Goal Panel -->
+            <!-- Collapsible AI Smart Click Goal Panel with Multiple Saved Presets -->
             <LinearLayout
                 android:id="@+id/cardAiSmartGoal"
                 android:layout_width="match_parent"
@@ -525,7 +628,7 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="⚡ AI Goal (Fast + Cached)"
+                        android:text="@string/ai_goal_title"
                         android:textColor="@color/gold_bright"
                         android:textSize="11.5sp"
                         android:textStyle="bold" />
@@ -543,15 +646,15 @@
                     android:id="@+id/etAiClickGoal"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:minHeight="38dp"
+                    android:minHeight="40dp"
                     android:background="@drawable/bg_card"
-                    android:hint="e.g. Tap Next or match target number"
+                    android:hint="@string/ai_goal_hint"
                     android:textColor="@color/text_primary"
                     android:textColorHint="@color/text_muted"
                     android:textSize="12sp"
                     android:paddingHorizontal="10dp"
                     android:paddingVertical="7dp"
-                    android:maxLines="2"
+                    android:maxLines="3"
                     android:inputType="textCapSentences|textMultiLine" />
 
                 <LinearLayout
@@ -568,7 +671,7 @@
                         android:layout_weight="1"
                         android:text="AI Off (configure key in Settings)"
                         android:textColor="@color/text_secondary"
-                        android:textSize="10.5sp"
+                        android:textSize="10.2sp"
                         android:maxLines="2" />
 
                     <com.google.android.material.button.MaterialButton
@@ -579,10 +682,69 @@
                         android:layout_marginStart="6dp"
                         android:insetTop="0dp"
                         android:insetBottom="0dp"
-                        android:text="Save"
-                        android:textSize="11sp"
+                        android:paddingHorizontal="10dp"
+                        android:text="@string/save"
+                        android:textSize="10.5sp"
+                        app:cornerRadius="8dp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnSaveAiGoalPreset"
+                        style="@style/Widget.Material3.Button.TonalButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="30dp"
+                        android:layout_marginStart="5dp"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:paddingHorizontal="10dp"
+                        android:background="@drawable/bg_btn_primary_glass"
+                        android:text="@string/ai_goal_save_preset"
+                        android:textColor="@color/text_primary"
+                        android:textSize="10.5sp"
+                        android:textStyle="bold"
+                        app:backgroundTint="@null"
                         app:cornerRadius="8dp" />
                 </LinearLayout>
+
+                <!-- Multiple Saved AI Smart Goals List -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:layout_marginBottom="4dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/ai_goal_saved_title"
+                        android:textColor="@color/teal_bright"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tvAiGoalsCount"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="0 saved"
+                        android:textColor="@color/text_muted"
+                        android:textSize="10sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/containerAiGoals"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+
+                <TextView
+                    android:id="@+id/tvNoAiGoals"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/ai_goal_empty"
+                    android:textColor="@color/text_muted"
+                    android:textSize="10.5sp" />
             </LinearLayout>
         </LinearLayout>
 
@@ -604,7 +766,7 @@
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
                 android:paddingHorizontal="6dp"
-                android:text="Accessibility"
+                android:text="@string/status_accessibility"
                 android:textColor="@color/teal_bright"
                 android:textSize="10.5sp"
                 app:cornerRadius="10dp"
@@ -623,7 +785,7 @@
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
                 android:paddingHorizontal="6dp"
-                android:text="Battery Keep-Alive"
+                android:text="@string/battery_keep_alive"
                 android:textColor="@color/status_warn"
                 android:textSize="10.5sp"
                 app:cornerRadius="10dp"
@@ -651,7 +813,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="SMART AUTOMATION HUB"
+                    android:text="@string/hub_title"
                     android:textColor="@color/teal_bright"
                     android:textSize="12sp"
                     android:textStyle="bold"
@@ -664,7 +826,7 @@
                     android:background="@drawable/bg_pill_teal"
                     android:paddingHorizontal="8dp"
                     android:paddingVertical="3dp"
-                    android:text="ON/OFF"
+                    android:text="@string/hub_on_off"
                     android:textColor="@color/teal_bright"
                     android:textSize="10sp"
                     android:textStyle="bold" />
@@ -686,7 +848,7 @@
                     android:background="@drawable/bg_btn_secondary_glass"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
-                    android:text="Smart Auto"
+                    android:text="@string/hub_smart_auto"
                     android:textAllCaps="false"
                     android:textColor="@color/text_primary"
                     android:textSize="11.5sp"
@@ -702,7 +864,7 @@
                     android:background="@drawable/bg_btn_secondary_glass"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
-                    android:text="Tracking"
+                    android:text="@string/hub_tracking"
                     android:textAllCaps="false"
                     android:textColor="@color/text_primary"
                     android:textSize="11.5sp"
@@ -726,7 +888,7 @@
                     android:background="@drawable/bg_btn_secondary_glass"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
-                    android:text="Macro Studio"
+                    android:text="@string/hub_macro_studio"
                     android:textAllCaps="false"
                     android:textColor="@color/text_primary"
                     android:textSize="11.5sp"
@@ -742,7 +904,7 @@
                     android:background="@drawable/bg_btn_secondary_glass"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
-                    android:text="OCR &amp; Rules"
+                    android:text="@string/hub_ocr_rules"
                     android:textAllCaps="false"
                     android:textColor="@color/text_primary"
                     android:textSize="11.5sp"
@@ -765,7 +927,7 @@
                     android:background="@drawable/bg_btn_secondary_glass"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
-                    android:text="Recovery"
+                    android:text="@string/hub_recovery"
                     android:textAllCaps="false"
                     android:textColor="@color/text_primary"
                     android:textSize="11.5sp"
@@ -781,7 +943,7 @@
                     android:background="@drawable/bg_btn_secondary_glass"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
-                    android:text="History"
+                    android:text="@string/hub_history"
                     android:textAllCaps="false"
                     android:textColor="@color/text_primary"
                     android:textSize="11.5sp"
@@ -802,7 +964,7 @@
                     android:id="@+id/swHubNl"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Natural Language Automation"
+                    android:text="@string/sw_nl_auto"
                     android:textColor="@color/text_primary"
                     android:textSize="12sp" />
 
@@ -810,7 +972,7 @@
                     android:id="@+id/swHubTracking"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Dynamic Element Tracking"
+                    android:text="@string/sw_tracking"
                     android:textColor="@color/text_primary"
                     android:textSize="12sp" />
 
@@ -818,7 +980,7 @@
                     android:id="@+id/swHubMacro"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Advanced Macro Studio"
+                    android:text="@string/sw_macro"
                     android:textColor="@color/text_primary"
                     android:textSize="12sp" />
 
@@ -826,7 +988,7 @@
                     android:id="@+id/swHubOcrRules"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Smart OCR &amp; Conditional Rules"
+                    android:text="@string/sw_ocr_rules"
                     android:textColor="@color/text_primary"
                     android:textSize="12sp" />
 
@@ -834,7 +996,7 @@
                     android:id="@+id/swHubRecovery"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="AI Error Recovery Engine"
+                    android:text="@string/sw_recovery"
                     android:textColor="@color/text_primary"
                     android:textSize="12sp" />
 
@@ -842,7 +1004,7 @@
                     android:id="@+id/swHubHistory"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Automation History Logging"
+                    android:text="@string/sw_history"
                     android:textColor="@color/text_primary"
                     android:textSize="12sp" />
             </LinearLayout>
@@ -893,7 +1055,7 @@
                 android:id="@+id/tvNoAreas"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="No saved areas yet. Tap Select Area to add one."
+                android:text="@string/saved_areas_empty"
                 android:textColor="@color/text_muted"
                 android:textSize="11.5sp" />
         </LinearLayout>

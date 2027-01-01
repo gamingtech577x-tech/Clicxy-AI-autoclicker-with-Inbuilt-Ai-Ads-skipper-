@@ -150,6 +150,12 @@ class ScreenCaptureService : Service() {
         }
     }
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        TaskCleanupService.performCompleteShutdown(applicationContext)
+        stopSelf()
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onDestroy() {
         stopCaptureInternal("Capture service stopped")
         instance = null
@@ -312,10 +318,13 @@ class ScreenCaptureService : Service() {
             val channel = NotificationChannel(
                 CHANNEL_ID,
                 getString(R.string.capture_notif_channel),
-                NotificationManager.IMPORTANCE_LOW
+                NotificationManager.IMPORTANCE_MIN
             ).apply {
-                description = "Active while on-device screen recognition is running"
+                description = "Required by Android while screen capture is active"
                 setShowBadge(false)
+                setSound(null, null)
+                enableVibration(false)
+                enableLights(false)
             }
             mgr.createNotificationChannel(channel)
         }
@@ -338,6 +347,8 @@ class ScreenCaptureService : Service() {
             .setSmallIcon(R.drawable.ic_area)
             .setContentTitle(getString(R.string.capture_notif_title))
             .setContentText(getString(R.string.capture_notif_text))
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setSilent(true)
             .setOngoing(true)
             .setContentIntent(openIntent)
             .addAction(R.drawable.ic_stop, getString(R.string.tb_stop), stopIntent)

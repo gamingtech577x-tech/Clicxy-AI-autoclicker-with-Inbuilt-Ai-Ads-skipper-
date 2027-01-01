@@ -7,7 +7,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
@@ -16,16 +15,18 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
+import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.aiautoclicker.AiAutoClickerApp
 import com.aiautoclicker.R
+import com.aiautoclicker.automation.AiSmartGoal
+import com.aiautoclicker.automation.InAppAlert
 import com.aiautoclicker.core.AppRunMode
 import com.aiautoclicker.core.AutomationMode
 import com.aiautoclicker.core.AutomationState
@@ -36,12 +37,17 @@ import com.aiautoclicker.overlay.FloatingToolbarService
 import com.aiautoclicker.overlay.SelectionOverlayService
 import com.aiautoclicker.service.AutoClickerAccessibilityService
 import com.aiautoclicker.service.ScreenCaptureService
+import com.aiautoclicker.service.TaskCleanupService
 import com.aiautoclicker.util.DisplayHelper
+import com.aiautoclicker.util.LanguageManager
 import com.aiautoclicker.util.UiEffects
 import com.aiautoclicker.util.applySystemBarInsets
 import com.google.android.material.materialswitch.MaterialSwitch
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
 
@@ -52,12 +58,6 @@ class MainActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_SHOW_TUTORIAL = "extra_show_tutorial"
         private var splashPlayedThisSession = false
-    }
-
-    private val notificationPermissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { _ ->
-        // Permission outcome is reflected naturally on foreground service start
     }
 
     private val exitReceiver = object : BroadcastReceiver() {
@@ -74,6 +74,10 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
         applySystemBarInsets(binding.mainScroll)
+
+        // Start lightweight task-removal watcher (zero notifications) so swiping Clicxy
+        // from Recent Apps shuts down all engines, overlays, capture, and Accessibility.
+        TaskCleanupService.ensureStarted(this)
 
         val filter = IntentFilter(FloatingToolbarService.BROADCAST_EXIT_APP)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -92,7 +96,6 @@ class MainActivity : AppCompatActivity() {
             }
         )
 
-        requestNotificationPermissionIfNeeded()
         bindClicks()
         observeState()
 
@@ -104,6 +107,8 @@ class MainActivity : AppCompatActivity() {
         UiEffects.enableSmoothLayout(binding.mainContent)
         pillPulse = UiEffects.startPulseGlow(binding.tvStatePill)
         UiEffects.attachPressScale(
+            binding.btnLanguage,
+            binding.btnAlerts,
             binding.btnOpenTutorial,
             binding.cardAccessibility,
             binding.cardOverlay,
@@ -114,7 +119,8 @@ class MainActivity : AppCompatActivity() {
             binding.btnSelectArea,
             binding.btnMacroSettings,
             binding.btnAutoSkip,
-            binding.btnSettings
+            binding.btnSettings,
+            binding.btnSaveAiGoalPreset
         )
 
         val forceTutorial = intent?.getBooleanExtra(EXTRA_SHOW_TUTORIAL, false) == true
@@ -127,6 +133,7 @@ class MainActivity : AppCompatActivity() {
                 binding.cardControls,
                 binding.cardModes,
                 binding.cardUtilities,
+                binding.cardSmartHub,
                 binding.cardAreas,
                 binding.cardDiagnostics
             )
@@ -164,11 +171,12 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         refreshPermissionCards()
-        // Sync persisted areas/settings in case updated from overlays or sub-activities
+        // Sync persisted areas/settings/goals in case updated from overlays or sub-activities
         val repo = AiAutoClickerApp.instance.repository
         RuntimeState.setTargetAreas(repo.loadTargetAreas())
         RuntimeState.setSettings(repo.loadSettings())
         RuntimeState.setMacros(repo.loadMacros())
+        RuntimeState.setAiSmartGoals(repo.loadAiSmartGoals())
     }
 
     override fun onDestroy() {
@@ -178,19 +186,14 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
-    private fun requestNotificationPermissionIfNeeded() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val granted = ContextCompat.checkSelfPermission(
-                this,
-                Manifest.permission.POST_NOTIFICATIONS
-            ) == PackageManager.PERMISSION_GRANTED
-            if (!granted) {
-                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-            }
-        }
-    }
-
     private fun bindClicks() {
+        binding.btnLanguage.setOnClickListener { showLanguagePickerDialog() }
+        binding.btnAlerts.setOnClickListener { showInAppAlertsDialog() }
+        binding.cardInAppAlert.setOnClickListener { showInAppAlertsDialog() }
+        binding.btnDismissInAppAlert.setOnClickListener {
+            RuntimeState.markAllAlertsRead()
+        }
+
         binding.cardAccessibility.setOnClickListener { openAccessibilitySettingsWithHint() }
         binding.btnAccessibilityShortcut.setOnClickListener { openAccessibilitySettingsWithHint() }
         binding.cardOverlay.setOnClickListener { requestOverlayPermission() }
@@ -210,10 +213,22 @@ class MainActivity : AppCompatActivity() {
         binding.btnModeMacro.setOnClickListener { setMode(AutomationMode.MACRO) }
         binding.btnModeAi.setOnClickListener { setMode(AutomationMode.AI_SMART_CLICK) }
         binding.btnSaveAiGoal.setOnClickListener {
-            val goal = binding.etAiClickGoal.text.toString().trim()
-            val updated = AiAutoClickerApp.instance.repository.updateSettings { it.copy(aiSmartClickPrompt = goal) }
+            val goalPrompt = binding.etAiClickGoal.text.toString().trim()
+            val repo = AiAutoClickerApp.instance.repository
+            val currentActiveId = RuntimeState.settings.value.activeAiGoalId
+            if (currentActiveId != null && goalPrompt.isNotBlank()) {
+                val existing = RuntimeState.aiSmartGoals.value.firstOrNull { it.id == currentActiveId }
+                if (existing != null) {
+                    val updatedList = repo.upsertAiSmartGoal(existing.copy(prompt = goalPrompt))
+                    RuntimeState.setAiSmartGoals(updatedList)
+                }
+            }
+            val updated = repo.updateSettings { it.copy(aiSmartClickPrompt = goalPrompt) }
             RuntimeState.setSettings(updated)
             Toast.makeText(this, "AI goal saved", Toast.LENGTH_SHORT).show()
+        }
+        binding.btnSaveAiGoalPreset.setOnClickListener {
+            showSaveAiGoalDialog(existing = null)
         }
 
         // Enable Menu MUST show the floating toolbar ONLY — never open area selection or start clicking!
@@ -421,11 +436,14 @@ class MainActivity : AppCompatActivity() {
                 styleBtn(binding.btnRunClickerOnly, settings.runMode == AppRunMode.CLICKER_ONLY)
                 styleBtn(binding.btnRunSkipperOnly, settings.runMode == AppRunMode.SKIPPER_ONLY)
                 styleBtn(binding.btnRunBothAuto, settings.runMode == AppRunMode.BOTH_AUTO)
-                binding.tvRunModeHint.text = when (settings.runMode) {
-                    AppRunMode.CLICKER_ONLY -> "Run Mode: Auto Clicker Only (Skipper OFF)"
-                    AppRunMode.SKIPPER_ONLY -> "Run Mode: Ad Skipper Only (Clicker OFF)"
-                    AppRunMode.BOTH_AUTO -> "Run Mode: Both (Auto-Switch on Ad)"
-                }
+                binding.tvRunModeHint.text = getString(
+                    when (settings.runMode) {
+                        AppRunMode.CLICKER_ONLY -> R.string.run_mode_clicker_only
+                        AppRunMode.SKIPPER_ONLY -> R.string.run_mode_skipper_only
+                        AppRunMode.BOTH_AUTO -> R.string.run_mode_both_auto
+                    }
+                )
+                binding.btnLanguage.text = "🌐 ${LanguageManager.shortLabel(this@MainActivity, settings.languageCode)}"
 
                 styleBtn(binding.btnModeOcr, settings.activeMode == AutomationMode.OCR_MATCH)
                 styleBtn(binding.btnModeMacro, settings.activeMode == AutomationMode.MACRO)
@@ -435,22 +453,43 @@ class MainActivity : AppCompatActivity() {
                 if (!binding.etAiClickGoal.hasFocus() && binding.etAiClickGoal.text.toString() != settings.aiSmartClickPrompt) {
                     binding.etAiClickGoal.setText(settings.aiSmartClickPrompt)
                 }
-                binding.tvAiCallsMain.text = "${RuntimeState.aiCallsToday.value}/${settings.aiDailyCallLimit} today"
+                binding.tvAiCallsMain.text = getString(
+                    R.string.ai_goal_calls_today,
+                    RuntimeState.aiCallsToday.value,
+                    settings.aiDailyCallLimit
+                )
                 binding.tvTestModeBadge.visibility = if (settings.ocrTestMode || settings.autoSkipTestMode) View.VISIBLE else View.GONE
 
-                // Sync Smart Automation Hub quick switches + live ON/OFF labels
+                // Re-render saved goals so the active goal highlight updates immediately
+                renderAiSmartGoals(RuntimeState.aiSmartGoals.value, settings.activeAiGoalId)
+
+                // Sync Smart Automation Hub quick switches + localized live ON/OFF labels
+                val onLabel = getString(R.string.status_on).uppercase()
+                val offLabel = getString(R.string.status_off).uppercase()
                 binding.swHubNl.isChecked = settings.nlAutomationEnabled
                 binding.swHubTracking.isChecked = settings.dynamicTrackingEnabled
                 binding.swHubMacro.isChecked = settings.advancedMacroEnabled
                 binding.swHubOcrRules.isChecked = settings.smartOcrRulesEnabled
                 binding.swHubRecovery.isChecked = settings.errorRecoveryEnabled
                 binding.swHubHistory.isChecked = settings.historyLoggingEnabled
-                binding.btnHubSmartAuto.text = "Smart Auto • ${if (settings.nlAutomationEnabled) "ON" else "OFF"}"
-                binding.btnHubTracking.text = "Tracking • ${if (settings.dynamicTrackingEnabled) "ON" else "OFF"}"
-                binding.btnHubMacroStudio.text = "Macro Studio • ${if (settings.advancedMacroEnabled) "ON" else "OFF"}"
-                binding.btnHubOcrRules.text = "OCR & Rules • ${if (settings.smartOcrRulesEnabled) "ON" else "OFF"}"
-                binding.btnHubRecovery.text = "Recovery • ${if (settings.errorRecoveryEnabled) "ON" else "OFF"}"
-                binding.btnHubHistory.text = "History • ${if (settings.historyLoggingEnabled) "ON" else "OFF"}"
+                binding.btnHubSmartAuto.text = "${getString(R.string.hub_smart_auto)} • ${if (settings.nlAutomationEnabled) onLabel else offLabel}"
+                binding.btnHubTracking.text = "${getString(R.string.hub_tracking)} • ${if (settings.dynamicTrackingEnabled) onLabel else offLabel}"
+                binding.btnHubMacroStudio.text = "${getString(R.string.hub_macro_studio)} • ${if (settings.advancedMacroEnabled) onLabel else offLabel}"
+                binding.btnHubOcrRules.text = "${getString(R.string.hub_ocr_rules)} • ${if (settings.smartOcrRulesEnabled) onLabel else offLabel}"
+                binding.btnHubRecovery.text = "${getString(R.string.hub_recovery)} • ${if (settings.errorRecoveryEnabled) onLabel else offLabel}"
+                binding.btnHubHistory.text = "${getString(R.string.hub_history)} • ${if (settings.historyLoggingEnabled) onLabel else offLabel}"
+            }
+        }
+
+        lifecycleScope.launch {
+            RuntimeState.aiSmartGoals.collectLatest { goals ->
+                renderAiSmartGoals(goals, RuntimeState.settings.value.activeAiGoalId)
+            }
+        }
+
+        lifecycleScope.launch {
+            RuntimeState.inAppAlerts.collectLatest { alerts ->
+                renderInAppAlerts(alerts)
             }
         }
 
@@ -463,7 +502,7 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             RuntimeState.aiCallsToday.collectLatest { count ->
                 val limit = RuntimeState.settings.value.aiDailyCallLimit
-                binding.tvAiCallsMain.text = "$count/$limit today"
+                binding.tvAiCallsMain.text = getString(R.string.ai_goal_calls_today, count, limit)
             }
         }
 
@@ -496,8 +535,203 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun renderInAppAlerts(alerts: List<InAppAlert>) {
+        val unread = alerts.filterNot { it.read }
+        binding.btnAlerts.text = if (unread.isEmpty()) "🔔" else "🔔 ${unread.size}"
+        val latest = unread.firstOrNull()
+        if (latest != null) {
+            binding.cardInAppAlert.visibility = View.VISIBLE
+            binding.tvInAppAlertTitle.text = latest.title
+            binding.tvInAppAlertMessage.text = latest.message
+        } else {
+            binding.cardInAppAlert.visibility = View.GONE
+        }
+    }
+
+    private fun showInAppAlertsDialog() {
+        val alerts = RuntimeState.inAppAlerts.value
+        val df = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
+        val message = if (alerts.isEmpty()) {
+            getString(R.string.alerts_empty)
+        } else {
+            alerts.joinToString("\n\n") { a ->
+                "[${df.format(Date(a.timestamp))}] ${a.title}\n${a.message}"
+            }
+        }
+        RuntimeState.markAllAlertsRead()
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.alerts_title))
+            .setMessage(message)
+            .setPositiveButton(getString(R.string.close), null)
+            .setNeutralButton(getString(R.string.alerts_clear)) { _, _ ->
+                RuntimeState.clearInAppAlerts()
+            }
+            .show()
+    }
+
+    private fun showLanguagePickerDialog() {
+        val langs = LanguageManager.supportedLanguages
+        val current = LanguageManager.currentCode(RuntimeState.settings.value.languageCode)
+        val labels = langs.map { opt ->
+            if (opt.nativeName == opt.englishName) opt.nativeName else "${opt.nativeName} (${opt.englishName})"
+        }.toTypedArray()
+        val checkedIdx = langs.indexOfFirst { it.code == current }.coerceAtLeast(0)
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.select_language_title))
+            .setSingleChoiceItems(labels, checkedIdx) { dialog, which ->
+                val chosen = langs[which]
+                dialog.dismiss()
+                if (chosen.code != current) {
+                    LanguageManager.applyLanguage(chosen.code)
+                }
+            }
+            .setNegativeButton(getString(R.string.cancel), null)
+            .show()
+    }
+
+    private fun showSaveAiGoalDialog(existing: AiSmartGoal?) {
+        val repo = AiAutoClickerApp.instance.repository
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            val p = DisplayHelper.dpToPx(this@MainActivity, 16f)
+            setPadding(p, p, p, p)
+        }
+        val etName = EditText(this).apply {
+            hint = getString(R.string.ai_goal_name_hint)
+            setText(existing?.name.orEmpty())
+            setSingleLine(true)
+        }
+        val initialPrompt = existing?.prompt ?: binding.etAiClickGoal.text.toString().trim()
+        val etPrompt = EditText(this).apply {
+            hint = getString(R.string.ai_goal_hint)
+            setText(initialPrompt)
+            minLines = 2
+            maxLines = 4
+        }
+        wrap.addView(etName)
+        wrap.addView(etPrompt)
+
+        AlertDialog.Builder(this)
+            .setTitle(if (existing == null) getString(R.string.ai_goal_save_preset) else getString(R.string.edit))
+            .setView(wrap)
+            .setNegativeButton(getString(R.string.cancel), null)
+            .setPositiveButton(getString(R.string.save)) { _, _ ->
+                val prompt = etPrompt.text.toString().trim()
+                if (prompt.isBlank()) {
+                    Toast.makeText(this, "Enter an AI goal command first", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                val name = etName.text.toString().trim().ifBlank { prompt.take(24) }
+                val goal = (existing ?: AiSmartGoal(name = name, prompt = prompt)).copy(
+                    name = name,
+                    prompt = prompt
+                )
+                val updatedGoals = repo.upsertAiSmartGoal(goal)
+                RuntimeState.setAiSmartGoals(updatedGoals)
+                val updatedSettings = repo.updateSettings {
+                    it.copy(aiSmartClickPrompt = prompt, activeAiGoalId = goal.id)
+                }
+                RuntimeState.setSettings(updatedSettings)
+                binding.etAiClickGoal.setText(prompt)
+                Toast.makeText(this, "Saved AI goal '$name'", Toast.LENGTH_SHORT).show()
+            }
+            .show()
+    }
+
+    private fun renderAiSmartGoals(goals: List<AiSmartGoal>, activeId: String?) {
+        binding.tvAiGoalsCount.text = getString(R.string.saved_count, goals.size)
+        binding.containerAiGoals.removeAllViews()
+        binding.tvNoAiGoals.visibility = if (goals.isEmpty()) View.VISIBLE else View.GONE
+        val repo = AiAutoClickerApp.instance.repository
+
+        for (goal in goals) {
+            val isActive = goal.id == activeId
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setBackgroundResource(if (isActive) R.drawable.bg_btn_primary_glass else R.drawable.bg_monitor_btn)
+                setPadding(
+                    DisplayHelper.dpToPx(context, 10f),
+                    DisplayHelper.dpToPx(context, 7f),
+                    DisplayHelper.dpToPx(context, 4f),
+                    DisplayHelper.dpToPx(context, 7f)
+                )
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    bottomMargin = DisplayHelper.dpToPx(context, 5f)
+                }
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    val updated = repo.updateSettings {
+                        it.copy(aiSmartClickPrompt = goal.prompt, activeAiGoalId = goal.id)
+                    }
+                    RuntimeState.setSettings(updated)
+                    binding.etAiClickGoal.setText(goal.prompt)
+                    Toast.makeText(this@MainActivity, "Active goal: ${goal.name}", Toast.LENGTH_SHORT).show()
+                }
+            }
+
+            val info = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            info.addView(TextView(this).apply {
+                text = if (isActive) "● ${goal.name}" else goal.name
+                setTextColor(
+                    ContextCompat.getColor(
+                        this@MainActivity,
+                        if (isActive) R.color.gold_bright else R.color.text_primary
+                    )
+                )
+                textSize = 12f
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            })
+            info.addView(TextView(this).apply {
+                text = goal.prompt
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_secondary))
+                textSize = 10.2f
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            })
+            row.addView(info)
+
+            val btnEdit = ImageButton(this).apply {
+                setImageResource(R.drawable.ic_edit)
+                setColorFilter(ContextCompat.getColor(this@MainActivity, R.color.gold_bright))
+                background = null
+                val s = DisplayHelper.dpToPx(context, 30f)
+                layoutParams = LinearLayout.LayoutParams(s, s)
+                contentDescription = getString(R.string.edit)
+                setOnClickListener { showSaveAiGoalDialog(goal) }
+            }
+            row.addView(btnEdit)
+
+            val btnDel = ImageButton(this).apply {
+                setImageResource(R.drawable.ic_delete)
+                setColorFilter(Color.parseColor("#EF4444"))
+                background = null
+                val s = DisplayHelper.dpToPx(context, 30f)
+                layoutParams = LinearLayout.LayoutParams(s, s)
+                contentDescription = getString(R.string.delete)
+                setOnClickListener {
+                    val remaining = repo.deleteAiSmartGoal(goal.id)
+                    RuntimeState.setAiSmartGoals(remaining)
+                    RuntimeState.setSettings(repo.loadSettings())
+                    Toast.makeText(this@MainActivity, "Deleted '${goal.name}'", Toast.LENGTH_SHORT).show()
+                }
+            }
+            row.addView(btnDel)
+
+            binding.containerAiGoals.addView(row)
+        }
+    }
+
     private fun renderTargetAreas(areas: List<TargetArea>) {
-        binding.tvAreasCount.text = "${areas.size} saved"
+        binding.tvAreasCount.text = getString(R.string.saved_count, areas.size)
         binding.containerTargetAreas.removeAllViews()
         binding.tvNoAreas.visibility = if (areas.isEmpty()) View.VISIBLE else View.GONE
 
@@ -595,15 +829,15 @@ class MainActivity : AppCompatActivity() {
         val enabledInSettings = AutoClickerAccessibilityService.isEnabledInSystemSettings(this)
         when {
             connected -> {
-                binding.tvAccessibilityStatus.text = "On"
+                binding.tvAccessibilityStatus.text = getString(R.string.status_on)
                 binding.tvAccessibilityStatus.setTextColor(ContextCompat.getColor(this, R.color.status_ok))
             }
             enabledInSettings -> {
-                binding.tvAccessibilityStatus.text = "Binding"
+                binding.tvAccessibilityStatus.text = getString(R.string.status_binding)
                 binding.tvAccessibilityStatus.setTextColor(ContextCompat.getColor(this, R.color.status_warn))
             }
             else -> {
-                binding.tvAccessibilityStatus.text = "Off"
+                binding.tvAccessibilityStatus.text = getString(R.string.status_off)
                 binding.tvAccessibilityStatus.setTextColor(ContextCompat.getColor(this, R.color.status_error))
             }
         }
@@ -611,7 +845,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun refreshPermissionCards() {
         val overlayGranted = Settings.canDrawOverlays(this)
-        binding.tvOverlayStatus.text = if (overlayGranted) "OK" else "Missing"
+        binding.tvOverlayStatus.text = getString(if (overlayGranted) R.string.status_ok else R.string.status_missing)
         binding.tvOverlayStatus.setTextColor(
             ContextCompat.getColor(this, if (overlayGranted) R.color.status_ok else R.color.status_warn)
         )
@@ -619,7 +853,7 @@ class MainActivity : AppCompatActivity() {
 
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
         val ignoring = pm.isIgnoringBatteryOptimizations(packageName)
-        binding.btnBatteryKeepAlive.text = if (ignoring) "Battery: OK" else "Battery Keep-Alive"
+        binding.btnBatteryKeepAlive.text = getString(if (ignoring) R.string.battery_ok else R.string.battery_keep_alive)
         binding.btnBatteryKeepAlive.setTextColor(
             ContextCompat.getColor(this, if (ignoring) R.color.status_ok else R.color.status_warn)
         )

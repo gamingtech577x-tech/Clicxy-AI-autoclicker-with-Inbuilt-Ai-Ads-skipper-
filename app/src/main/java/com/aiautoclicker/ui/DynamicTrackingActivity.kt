@@ -2,6 +2,7 @@ package com.aiautoclicker.ui
 
 import android.app.AlertDialog
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Typeface
 import android.os.Bundle
 import android.view.Gravity
@@ -10,6 +11,7 @@ import android.widget.LinearLayout
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
@@ -22,9 +24,12 @@ import com.aiautoclicker.automation.TrackingMethod
 import com.aiautoclicker.core.RuntimeState
 import com.aiautoclicker.overlay.SelectionOverlayService
 import com.aiautoclicker.service.AutoClickerAccessibilityService
+import com.aiautoclicker.service.ScreenCaptureService
 import com.aiautoclicker.util.DisplayHelper
 import com.google.android.material.materialswitch.MaterialSwitch
 import kotlinx.coroutines.launch
+import java.io.File
+import java.io.FileOutputStream
 
 /**
  * Dedicated screen for Feature 1: Dynamic Element Tracking.
@@ -35,6 +40,17 @@ class DynamicTrackingActivity : AppCompatActivity() {
 
     private lateinit var ui: AutomationUi.ScreenScaffold
     private lateinit var listContainer: LinearLayout
+
+    private val pickImageLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            val intent = Intent(this, ReferenceCropActivity::class.java).apply {
+                putExtra(ReferenceCropActivity.EXTRA_IMAGE_URI, uri.toString())
+            }
+            startActivity(intent)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -56,7 +72,7 @@ class DynamicTrackingActivity : AppCompatActivity() {
         addCard.addView(AutomationUi.sectionTitle(this, "ADD TRACKED TARGET"))
         val btnAddText = AutomationUi.glassButton(this, "+ Add Target", true) { showAddDialog() }
         val btnCrop = AutomationUi.glassButton(this, "Crop Image Ref", false) {
-            startActivity(Intent(this, ReferenceCropActivity::class.java))
+            showAddImageRefChooser()
         }
         val btnSelectArea = AutomationUi.glassButton(this, "Draw Region", false) {
             SelectionOverlayService.startNewArea(this)
@@ -78,6 +94,45 @@ class DynamicTrackingActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         renderTargets()
+    }
+
+    private fun showAddImageRefChooser() {
+        val options = arrayOf("Pick Screenshot / Image", "Capture Current Screen")
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.ocr_add_image_ref))
+            .setItems(options) { _, which ->
+                if (which == 0) {
+                    pickImageLauncher.launch(arrayOf("image/*"))
+                } else {
+                    val captureSvc = ScreenCaptureService.instance
+                    if (captureSvc == null || !RuntimeState.screenCaptureActive.value) {
+                        ProjectionPermissionActivity.launch(this, notifyReady = true)
+                        return@setItems
+                    }
+                    lifecycleScope.launch {
+                        val cap = captureSvc.captureFrameInfo(hideOverlaysTemporarily = true)
+                        if (cap == null) {
+                            Toast.makeText(this@DynamicTrackingActivity, "Could not capture screen frame", Toast.LENGTH_SHORT).show()
+                            return@launch
+                        }
+                        val tempFile = File(cacheDir, "temp_track_ref_capture.png")
+                        val ok = runCatching {
+                            FileOutputStream(tempFile).use { fos ->
+                                cap.bitmap.compress(Bitmap.CompressFormat.PNG, 100, fos)
+                            }
+                        }.isSuccess
+                        cap.bitmap.recycle()
+                        if (ok) {
+                            val intent = Intent(this@DynamicTrackingActivity, ReferenceCropActivity::class.java).apply {
+                                putExtra(ReferenceCropActivity.EXTRA_TEMP_PATH, tempFile.absolutePath)
+                            }
+                            startActivity(intent)
+                        }
+                    }
+                }
+            }
+            .setNegativeButton(getString(R.string.cancel), null)
+            .show()
     }
 
     private fun renderTargets() {

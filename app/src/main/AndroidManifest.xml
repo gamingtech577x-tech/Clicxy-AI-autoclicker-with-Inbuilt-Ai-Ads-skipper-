@@ -16,6 +16,7 @@
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:label="@string/app_name"
+        android:localeConfig="@xml/locales_config"
         android:supportsRtl="true"
         android:theme="@style/Theme.AIAutoClicker">
 
@@ -112,6 +113,20 @@
         <service
             android:name=".overlay.SelectionOverlayService"
             android:exported="false" />
+
+        <service
+            android:name=".service.TaskCleanupService"
+            android:exported="false"
+            android:stopWithTask="false" />
+
+        <service
+            android:name="androidx.appcompat.app.AppLocalesMetadataHolderService"
+            android:enabled="false"
+            android:exported="false">
+            <meta-data
+                android:name="autoStoreLocales"
+                android:value="true" />
+        </service>
 
     </application>
 

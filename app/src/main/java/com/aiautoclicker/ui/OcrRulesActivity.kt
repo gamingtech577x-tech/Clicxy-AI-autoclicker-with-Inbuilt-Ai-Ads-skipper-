@@ -1,17 +1,23 @@
 package com.aiautoclicker.ui
 
 import android.app.AlertDialog
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Typeface
 import android.os.Bundle
 import android.view.Gravity
 import android.widget.ArrayAdapter
 import android.widget.CheckBox
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
 import com.aiautoclicker.AiAutoClickerApp
 import com.aiautoclicker.R
 import com.aiautoclicker.automation.AutomationRule
@@ -19,8 +25,12 @@ import com.aiautoclicker.automation.RuleActionType
 import com.aiautoclicker.automation.RuleConditionType
 import com.aiautoclicker.automation.TextMatchMode
 import com.aiautoclicker.core.RuntimeState
+import com.aiautoclicker.service.ScreenCaptureService
 import com.aiautoclicker.util.DisplayHelper
 import com.google.android.material.materialswitch.MaterialSwitch
+import kotlinx.coroutines.launch
+import java.io.File
+import java.io.FileOutputStream
 
 /**
  * Dedicated screen for Feature 4: Smart OCR + Conditional Automation (IF / THEN Rule Builder).
@@ -29,7 +39,19 @@ import com.google.android.material.materialswitch.MaterialSwitch
 class OcrRulesActivity : AppCompatActivity() {
 
     private lateinit var ui: AutomationUi.ScreenScaffold
+    private lateinit var refsContainer: LinearLayout
     private lateinit var rulesContainer: LinearLayout
+
+    private val pickImageLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            val intent = Intent(this, ReferenceCropActivity::class.java).apply {
+                putExtra(ReferenceCropActivity.EXTRA_IMAGE_URI, uri.toString())
+            }
+            startActivity(intent)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -38,9 +60,9 @@ class OcrRulesActivity : AppCompatActivity() {
 
         ui = AutomationUi.buildScaffold(
             activity = this,
-            title = "OCR & Conditions",
-            subtitle = "IF/THEN rules (Latin offline OCR via ML Kit)",
-            toggleLabel = "Enable Smart OCR & Rules",
+            title = getString(R.string.hub_ocr_rules),
+            subtitle = "IF/THEN rules + Image Refs (offline ML Kit OCR)",
+            toggleLabel = getString(R.string.sw_ocr_rules),
             initialEnabled = s.smartOcrRulesEnabled
         ) { enabled ->
             RuntimeState.setSettings(repo.updateSettings { it.copy(smartOcrRulesEnabled = enabled) })
@@ -50,6 +72,9 @@ class OcrRulesActivity : AppCompatActivity() {
         val ctrlCard = AutomationUi.card(this)
         ctrlCard.addView(AutomationUi.sectionTitle(this, "RULE CONTROLS"))
         val btnAdd = AutomationUi.glassButton(this, "+ Add Rule", true) { showRuleDialog(null) }
+        val btnAddRef = AutomationUi.glassButton(this, getString(R.string.ocr_add_image_ref), false) {
+            showAddImageRefChooser()
+        }
         val btnRun = AutomationUi.glassButton(this, "Start Rules", false) {
             AiAutoClickerApp.instance.coordinator.startConditionalRules { msg ->
                 runOnUiThread { ui.statusText.text = msg }
@@ -59,14 +84,14 @@ class OcrRulesActivity : AppCompatActivity() {
         val btnStop = AutomationUi.glassButton(this, "Stop", false) {
             AiAutoClickerApp.instance.coordinator.stopActiveJob()
             AiAutoClickerApp.instance.automationEngine.stop(releaseCapture = false)
-            ui.statusText.text = "Stopped"
+            ui.statusText.text = getString(R.string.status_stopped)
         }
-        ctrlCard.addView(btnAdd)
+        ctrlCard.addView(AutomationUi.buttonRow(this, btnAdd, btnAddRef))
         ctrlCard.addView(AutomationUi.buttonRow(this, btnRun, btnStop))
         ctrlCard.addView(
             AutomationUi.bodyText(
                 this,
-                "Note: Bundled ML Kit recognizes Latin script offline (English, Spanish, French, German, romanized text). Non-Latin scripts require extra model packs.",
+                "Note: Bundled ML Kit recognizes Latin script offline. For icons, symbols, or buttons in any language, tap '${getString(R.string.ocr_add_image_ref)}' above.",
                 muted = true
             ).apply {
                 setPadding(0, DisplayHelper.dpToPx(this@OcrRulesActivity, 6f), 0, 0)
@@ -74,13 +99,137 @@ class OcrRulesActivity : AppCompatActivity() {
         )
         ui.content.addView(ctrlCard)
 
+        val refsCard = AutomationUi.card(this)
+        refsCard.addView(AutomationUi.sectionTitle(this, getString(R.string.ocr_saved_image_refs)))
+        refsContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        refsCard.addView(refsContainer)
+        ui.content.addView(refsCard)
+
         val listCard = AutomationUi.card(this)
         listCard.addView(AutomationUi.sectionTitle(this, "SAVED RULES"))
         rulesContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         listCard.addView(rulesContainer)
         ui.content.addView(listCard)
 
+        renderImageRefs()
         renderRules()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        renderImageRefs()
+        renderRules()
+    }
+
+    private fun showAddImageRefChooser() {
+        val options = arrayOf("Pick Screenshot / Image", "Capture Current Screen")
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.ocr_add_image_ref))
+            .setItems(options) { _, which ->
+                if (which == 0) {
+                    pickImageLauncher.launch(arrayOf("image/*"))
+                } else {
+                    val captureSvc = ScreenCaptureService.instance
+                    if (captureSvc == null || !RuntimeState.screenCaptureActive.value) {
+                        ProjectionPermissionActivity.launch(this, notifyReady = true)
+                        return@setItems
+                    }
+                    lifecycleScope.launch {
+                        val cap = captureSvc.captureFrameInfo(hideOverlaysTemporarily = true)
+                        if (cap == null) {
+                            Toast.makeText(this@OcrRulesActivity, "Could not capture screen frame", Toast.LENGTH_SHORT).show()
+                            return@launch
+                        }
+                        val tempFile = File(cacheDir, "temp_ocr_ref_capture.png")
+                        val ok = runCatching {
+                            FileOutputStream(tempFile).use { fos ->
+                                cap.bitmap.compress(Bitmap.CompressFormat.PNG, 100, fos)
+                            }
+                        }.isSuccess
+                        cap.bitmap.recycle()
+                        if (ok) {
+                            val intent = Intent(this@OcrRulesActivity, ReferenceCropActivity::class.java).apply {
+                                putExtra(ReferenceCropActivity.EXTRA_TEMP_PATH, tempFile.absolutePath)
+                            }
+                            startActivity(intent)
+                        }
+                    }
+                }
+            }
+            .setNegativeButton(getString(R.string.cancel), null)
+            .show()
+    }
+
+    private fun renderImageRefs() {
+        val repo = AiAutoClickerApp.instance.repository
+        val refs = repo.loadSkipReferences()
+        RuntimeState.setSkipReferences(refs)
+        refsContainer.removeAllViews()
+
+        if (refs.isEmpty()) {
+            refsContainer.addView(AutomationUi.bodyText(this, getString(R.string.ocr_no_image_refs), muted = true))
+            return
+        }
+
+        for (ref in refs) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setBackgroundResource(R.drawable.bg_monitor_btn)
+                val p = DisplayHelper.dpToPx(this@OcrRulesActivity, 8f)
+                setPadding(p, p, p, p)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = DisplayHelper.dpToPx(this@OcrRulesActivity, 6f) }
+            }
+
+            val thumbSize = DisplayHelper.dpToPx(this, 38f)
+            val thumb = ImageView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(thumbSize, thumbSize).apply {
+                    marginEnd = DisplayHelper.dpToPx(this@OcrRulesActivity, 8f)
+                }
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                runCatching { BitmapFactory.decodeFile(ref.imagePath) }.getOrNull()?.let { setImageBitmap(it) }
+            }
+            row.addView(thumb)
+
+            val info = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            info.addView(TextView(this).apply {
+                text = ref.name
+                setTextColor(ContextCompat.getColor(this@OcrRulesActivity, R.color.text_primary))
+                textSize = 12.5f
+                typeface = Typeface.DEFAULT_BOLD
+            })
+            info.addView(TextView(this).apply {
+                text = "${ref.width}×${ref.height}px"
+                setTextColor(ContextCompat.getColor(this@OcrRulesActivity, R.color.text_secondary))
+                textSize = 10.5f
+            })
+            row.addView(info)
+
+            row.addView(MaterialSwitch(this).apply {
+                isChecked = ref.enabled
+                setOnCheckedChangeListener { _, checked ->
+                    RuntimeState.setSkipReferences(repo.toggleSkipReference(ref.id, checked))
+                }
+            })
+
+            row.addView(AutomationUi.glassButton(this, getString(R.string.delete), false) {
+                RuntimeState.setSkipReferences(repo.deleteSkipReference(ref.id))
+                renderImageRefs()
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    DisplayHelper.dpToPx(this@OcrRulesActivity, 32f)
+                ).apply { marginStart = DisplayHelper.dpToPx(this@OcrRulesActivity, 6f) }
+            })
+
+            refsContainer.addView(row)
+        }
     }
 
     private fun renderRules() {

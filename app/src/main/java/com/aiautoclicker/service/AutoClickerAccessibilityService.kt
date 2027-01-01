@@ -52,6 +52,7 @@ class AutoClickerAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        intentionalShutdown = false
         instance = this
         RuntimeState.setAccessibilityConnected(true)
         com.adskipper.universal.AdAccessibilityService.attach(this)
@@ -137,8 +138,20 @@ class AutoClickerAccessibilityService : AccessibilityService() {
             instance = null
             RuntimeState.setAccessibilityConnected(false)
             com.adskipper.universal.AdAccessibilityService.detach()
+            if (!intentionalShutdown && RuntimeState.settings.value.accessibilityProtectionEnabled) {
+                com.aiautoclicker.automation.AutomationNotifier.notify(
+                    this,
+                    getString(com.aiautoclicker.R.string.acc_protection_title),
+                    getString(com.aiautoclicker.R.string.acc_protection_stopped_msg)
+                )
+            }
         }
         return super.onUnbind(intent)
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        TaskCleanupService.performCompleteShutdown(applicationContext)
+        super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {
@@ -491,6 +504,26 @@ class AutoClickerAccessibilityService : AccessibilityService() {
                     cn != null && cn == expected
                 }
             }.getOrDefault(false)
+        }
+
+        @Volatile
+        var intentionalShutdown: Boolean = false
+
+        /**
+         * Cleanly turns off Clicxy's own Accessibility Service using Android's official
+         * disableSelf() API (no root required). Next launch will ask to re-enable it.
+         */
+        fun disableAndShutdown() {
+            intentionalShutdown = true
+            val svc = instance
+            instance = null
+            RuntimeState.setAccessibilityConnected(false)
+            com.adskipper.universal.AdAccessibilityService.detach()
+            if (svc != null) {
+                svc.mainHandler.post {
+                    runCatching { svc.disableSelf() }
+                }
+            }
         }
     }
 }

@@ -42,6 +42,21 @@ class AiAutoClickerApp : Application() {
         RuntimeState.setTrackedTargets(repository.loadTrackedTargets())
         RuntimeState.setAutomationRules(repository.loadAutomationRules())
         RuntimeState.setAutomationHistory(repository.loadHistory())
+        val savedGoals = repository.loadAiSmartGoals().let { list ->
+            if (list.isEmpty() && loadedSettings.aiSmartClickPrompt.isNotBlank()) {
+                val migrated = com.aiautoclicker.automation.AiSmartGoal(
+                    name = loadedSettings.aiSmartClickPrompt.take(22).trim(),
+                    prompt = loadedSettings.aiSmartClickPrompt
+                )
+                repository.upsertAiSmartGoal(migrated)
+            } else list
+        }
+        RuntimeState.setAiSmartGoals(savedGoals)
+        if (loadedSettings.languageCode.isNotBlank()) {
+            androidx.appcompat.app.AppCompatDelegate.setApplicationLocales(
+                androidx.core.os.LocaleListCompat.forLanguageTags(loadedSettings.languageCode)
+            )
+        }
         RuntimeState.setOverlayMenuVisible(false)
         aiKeyStore.getCallsToday()
         RuntimeState.setAiStatusSummary(

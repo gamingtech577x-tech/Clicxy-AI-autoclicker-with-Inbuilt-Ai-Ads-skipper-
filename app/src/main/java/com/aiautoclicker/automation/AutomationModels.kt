@@ -210,3 +210,18 @@ data class AutomationEvent(
     val recoveryAttempt: Int = 0,
     val finalResult: String
 )
+
+data class InAppAlert(
+    val id: String = UUID.randomUUID().toString(),
+    val timestamp: Long = System.currentTimeMillis(),
+    val title: String,
+    val message: String,
+    val read: Boolean = false
+)
+
+data class AiSmartGoal(
+    val id: String = UUID.randomUUID().toString(),
+    val name: String,
+    val prompt: String,
+    val updatedAt: Long = System.currentTimeMillis()
+)

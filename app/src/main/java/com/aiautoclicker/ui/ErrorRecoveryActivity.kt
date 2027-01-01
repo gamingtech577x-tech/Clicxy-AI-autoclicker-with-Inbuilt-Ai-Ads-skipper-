@@ -40,6 +40,18 @@ class ErrorRecoveryActivity : AppCompatActivity() {
             RuntimeState.setSettings(repo.updateSettings { it.copy(errorRecoveryEnabled = enabled) })
         }
 
+        val accCard = AutomationUi.card(this)
+        accCard.addView(AutomationUi.sectionTitle(this, getString(R.string.acc_protection_title).uppercase()))
+        addToggleRow(accCard, getString(R.string.acc_protection_title), s.accessibilityProtectionEnabled) { v ->
+            RuntimeState.setSettings(repo.updateSettings { it.copy(accessibilityProtectionEnabled = v) })
+        }
+        accCard.addView(
+            AutomationUi.bodyText(this, getString(R.string.acc_protection_desc), muted = true).apply {
+                setPadding(0, DisplayHelper.dpToPx(this@ErrorRecoveryActivity, 4f), 0, 0)
+            }
+        )
+        ui.content.addView(accCard)
+
         val cfgCard = AutomationUi.card(this)
         cfgCard.addView(AutomationUi.sectionTitle(this, "RECOVERY POLICY"))
         val etMaxRetries = AutomationUi.inputField(this, "Max retry count (0-10)", s.recoveryMaxRetries.toString())
@@ -56,7 +68,7 @@ class ErrorRecoveryActivity : AppCompatActivity() {
         val swAutoPause = addToggleRow(cfgCard, "Automatic pause on failure", s.recoveryAutoPause) { v ->
             RuntimeState.setSettings(repo.updateSettings { it.copy(recoveryAutoPause = v) })
         }
-        val swNotify = addToggleRow(cfgCard, "Error notifications", s.recoveryNotifyOnError) { v ->
+        val swNotify = addToggleRow(cfgCard, getString(R.string.in_app_error_alerts_label), s.recoveryNotifyOnError) { v ->
             RuntimeState.setSettings(repo.updateSettings { it.copy(recoveryNotifyOnError = v) })
         }
         val swLog = addToggleRow(cfgCard, "Log recovery attempts", s.recoveryLogAttempts) { v ->

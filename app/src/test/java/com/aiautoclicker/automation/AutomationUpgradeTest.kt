@@ -189,4 +189,49 @@ class AutomationUpgradeTest {
         // Recovery OFF -> never retries blindly
         assertEquals(RecoveryActionType.PAUSE, engine.decide("s5", RecoveryCondition.ACTION_FAILED, cfg, recoveryEnabled = false, 1000L).action)
     }
+
+    // ---------------- Protection, In-App Alerts, Multi-Goal AI, Language ----------------
+
+    @Test
+    fun inAppAlertsAreCappedMarkReadAndClearCleanly() {
+        com.aiautoclicker.core.RuntimeState.clearInAppAlerts()
+        for (i in 1..55) {
+            com.aiautoclicker.core.RuntimeState.postInAppAlert(
+                InAppAlert(title = "Alert $i", message = "Body $i")
+            )
+        }
+        val capped = com.aiautoclicker.core.RuntimeState.inAppAlerts.value
+        assertEquals("In-app alerts must be capped at 40", 40, capped.size)
+        assertEquals("Alert 55", capped.first().title)
+        assertTrue(capped.all { !it.read })
+
+        com.aiautoclicker.core.RuntimeState.markAllAlertsRead()
+        assertTrue(com.aiautoclicker.core.RuntimeState.inAppAlerts.value.all { it.read })
+
+        com.aiautoclicker.core.RuntimeState.clearInAppAlerts()
+        assertTrue(com.aiautoclicker.core.RuntimeState.inAppAlerts.value.isEmpty())
+    }
+
+    @Test
+    fun aiSmartGoalsStoreMultiplePresetsIndependently() {
+        val g1 = AiSmartGoal(id = "g1", name = "Gift Box", prompt = "Tap Gift Box")
+        val g2 = AiSmartGoal(id = "g2", name = "Add Bonus", prompt = "Tap Add Bonus")
+        com.aiautoclicker.core.RuntimeState.setAiSmartGoals(listOf(g1, g2))
+        val stored = com.aiautoclicker.core.RuntimeState.aiSmartGoals.value
+        assertEquals(2, stored.size)
+        assertEquals("Gift Box", stored[0].name)
+        assertEquals("Add Bonus", stored[1].name)
+        com.aiautoclicker.core.RuntimeState.setAiSmartGoals(emptyList())
+    }
+
+    @Test
+    fun languageManagerSupportsTenUniqueLocalesWithFallback() {
+        val langs = com.aiautoclicker.util.LanguageManager.supportedLanguages
+        assertEquals(10, langs.size)
+        assertEquals(10, langs.map { it.code }.toSet().size)
+        assertEquals("hi", com.aiautoclicker.util.LanguageManager.optionFor("hi-IN").code)
+        assertEquals("es", com.aiautoclicker.util.LanguageManager.optionFor("ES-mx").code)
+        assertEquals("en", com.aiautoclicker.util.LanguageManager.optionFor("xx-unknown").code)
+        assertEquals("en", com.aiautoclicker.util.LanguageManager.optionFor("").code)
+    }
 }

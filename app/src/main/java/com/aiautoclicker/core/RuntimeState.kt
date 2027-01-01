@@ -89,6 +89,12 @@ object RuntimeState {
     private val _pendingAmbiguityMessage = MutableStateFlow<String?>(null)
     val pendingAmbiguityMessage: StateFlow<String?> = _pendingAmbiguityMessage.asStateFlow()
 
+    private val _inAppAlerts = MutableStateFlow<List<com.aiautoclicker.automation.InAppAlert>>(emptyList())
+    val inAppAlerts: StateFlow<List<com.aiautoclicker.automation.InAppAlert>> = _inAppAlerts.asStateFlow()
+
+    private val _aiSmartGoals = MutableStateFlow<List<com.aiautoclicker.automation.AiSmartGoal>>(emptyList())
+    val aiSmartGoals: StateFlow<List<com.aiautoclicker.automation.AiSmartGoal>> = _aiSmartGoals.asStateFlow()
+
     fun setAdDetectedActive(active: Boolean) {
         _adDetectedActive.value = active
     }
@@ -137,6 +143,28 @@ object RuntimeState {
 
     fun setPendingAmbiguityMessage(msg: String?) {
         _pendingAmbiguityMessage.value = msg
+    }
+
+    fun postInAppAlert(alert: com.aiautoclicker.automation.InAppAlert) {
+        val next = ArrayList<com.aiautoclicker.automation.InAppAlert>(40)
+        next.add(alert)
+        for (item in _inAppAlerts.value) {
+            if (next.size >= 40) break
+            next.add(item)
+        }
+        _inAppAlerts.value = next
+    }
+
+    fun markAllAlertsRead() {
+        _inAppAlerts.value = _inAppAlerts.value.map { it.copy(read = true) }
+    }
+
+    fun clearInAppAlerts() {
+        _inAppAlerts.value = emptyList()
+    }
+
+    fun setAiSmartGoals(goals: List<com.aiautoclicker.automation.AiSmartGoal>) {
+        _aiSmartGoals.value = goals
     }
 
     /**
